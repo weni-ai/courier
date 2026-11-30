@@ -1,6 +1,14 @@
-1.81.0
+1.83.0
 ----------
  * feat: forward WWC human-support events on privileged /send with COURIER_WWC_HUMAN_SUPPORT_INGRESS_TOKEN, store the shopper message_id on external_id, and retry message_status HTTP 404 inside the send
+
+1.82.0
+----------
+ * feat: send WAC handover context to Nexus on control_passed
+
+1.81.0
+----------
+ * feat: email channel support for messages with cc, handle in copy participants reply, and handle channel send message to in copy participants.
 
 1.80.0
 ----------

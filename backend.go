@@ -95,6 +95,10 @@ type Backend interface {
 	// WriteWAConversationHandover writes the passed in WA conversation handover to our backend
 	WriteWAConversationHandover(context.Context, WAConversationHandoverEvent) error
 
+	// HasPendingWAConversationHandover returns whether an unconsumed wa_conversation_handover row with
+	// non-empty context exists for the channel and URN. It never creates a contact.
+	HasPendingWAConversationHandover(context.Context, ChannelUUID, urns.URN) (bool, error)
+
 	// PopNextOutgoingMsg returns the next message that needs to be sent, callers should call MarkOutgoingMsgComplete with the
 	// returned message when they have dealt with the message (regardless of whether it was sent or not)
 	PopNextOutgoingMsg(context.Context) (Msg, error)
@@ -158,6 +162,13 @@ type Backend interface {
 	// channel for the contact URN that carries a non-empty external_id. Used by the
 	// email handler to thread replies when mailroom did not set response_to_external_id.
 	LookupLastMsgWithExternalID(context.Context, Channel, urns.URN) (Msg, error)
+
+	// LookupLastMsgByContactURN returns the latest visible message on the channel
+	// for the contact URN whose metadata carries an email "cc" list, including
+	// rows with an empty external_id. Rows without a list (such as the reply being
+	// sent) are skipped. A missing row returns ErrMsgNotFound. Any other error
+	// means the read failed.
+	LookupLastMsgByContactURN(context.Context, Channel, urns.URN) (Msg, error)
 
 	UpdateChannelConfig(context.Context, Channel, map[string]interface{}) error
 

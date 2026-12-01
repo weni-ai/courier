@@ -38,12 +38,8 @@ const (
 	MsgActionTypingIndicator MsgActionType = "typing_indicator"
 	// MsgActionTypingStop indicates that a "typing off" should be sent.
 	MsgActionTypingStop MsgActionType = "typing_stop"
-	// MsgActionHumanSupportStarted opens a human-support session on WWC.
-	MsgActionHumanSupportStarted MsgActionType = "human_support_started"
-	// MsgActionHumanSupportEnded closes a human-support session on WWC.
-	MsgActionHumanSupportEnded MsgActionType = "human_support_ended"
-	// MsgActionHumanSupportState releases an already-open human-support session on WWC.
-	MsgActionHumanSupportState MsgActionType = "human_support_state"
+	// MsgActionHumanSupportEvent carries a human-support start or end on WWC.
+	MsgActionHumanSupportEvent MsgActionType = "human_support_event"
 	// MsgActionMessageStatus forwards a shopper delivery status on WWC.
 	MsgActionMessageStatus MsgActionType = "message_status"
 )

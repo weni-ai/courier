@@ -56,7 +56,7 @@ const (
 			"type":"text",
 			"timestamp":%q,
 			"text":%q,
-			"message_id":%q
+			"id":%q
 		}
 	}
 	`

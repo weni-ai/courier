@@ -159,7 +159,10 @@ func TestBestEffortAction(t *testing.T) {
 		{name: "typing indicator other", channel: other, action: "typing_indicator", want: true},
 		{name: "typing stop wwc", channel: wwc, action: "typing_stop", want: true},
 		{name: "typing stop other", channel: other, action: "typing_stop", want: false},
-		{name: "human support started", channel: wwc, action: "human_support_started", want: false},
+		{name: "human support event wwc", channel: wwc, action: "human_support_event", want: true},
+		{name: "human support event other", channel: other, action: "human_support_event", want: true},
+		{name: "message status other", channel: other, action: "message_status", want: true},
+		{name: "old started type", channel: wwc, action: "human_support_started", want: false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

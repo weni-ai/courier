@@ -1,5 +1,7 @@
 # Tasks: WWC human-support forwarding
 
+> Amended 2026-12-01. The checked tasks below implemented the pre-architecture draft. The code now follows [contracts/wwc-human-support.md](./contracts/wwc-human-support.md). Do not re-open those tasks to put the token or the old types back.
+
 **Input**: Design documents from `/specs/009-wwc-human-support/`
 
 **Prerequisites**: [plan.md](./plan.md), [spec.md](./spec.md), [research.md](./research.md), [data-model.md](./data-model.md), [contracts/wwc-human-support.md](./contracts/wwc-human-support.md), [quickstart.md](./quickstart.md)

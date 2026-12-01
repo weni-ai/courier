@@ -194,14 +194,15 @@ func signAttachments(ctx context.Context, backend Backend, attachments []string,
 }
 
 // bestEffortAction reports actions that must not fall through to SendMsg.
-// typing_indicator is best-effort on every channel. typing_stop is best-effort
-// only for WWC; a missed indicator is not stored and writes no MsgStatus.
+// They are not stored as chat messages and write no MsgStatus.
+// typing_indicator is best-effort on every channel. typing_stop, human_support_event
+// and message_status are handled here so another channel does not send them as chat.
 func bestEffortAction(msg Msg) bool {
 	if msg == nil {
 		return false
 	}
 	switch msg.ActionType() {
-	case MsgActionTypingIndicator:
+	case MsgActionTypingIndicator, MsgActionHumanSupportEvent, MsgActionMessageStatus:
 		return true
 	case MsgActionTypingStop:
 		return msg.Channel() != nil && msg.Channel().ChannelType() == ChannelType("WWC")
@@ -210,9 +211,35 @@ func bestEffortAction(msg Msg) bool {
 	}
 }
 
+func wwcOnlyAction(msg Msg) bool {
+	switch msg.ActionType() {
+	case MsgActionHumanSupportEvent, MsgActionMessageStatus:
+		return true
+	default:
+		return false
+	}
+}
+
+func isWWC(msg Msg) bool {
+	return msg != nil && msg.Channel() != nil && msg.Channel().ChannelType() == ChannelType("WWC")
+}
+
 func (w *Sender) sendMessage(msg Msg) {
 	// --- HANDLE MESSAGE ACTION (non-blocking) ---
 	if bestEffortAction(msg) {
+		if wwcOnlyAction(msg) && !isWWC(msg) {
+			channelType := ""
+			if msg.Channel() != nil {
+				channelType = string(msg.Channel().ChannelType())
+			}
+			logrus.WithFields(logrus.Fields{
+				"comp":         "sender",
+				"sender_id":    w.id,
+				"action_type":  msg.ActionType(),
+				"channel_type": channelType,
+			}).Info("ignoring WWC human-support action on another channel")
+			return
+		}
 		actionCallCtx, actionCallCancel := context.WithTimeout(context.Background(), time.Second*20)
 		defer actionCallCancel()
 
@@ -228,7 +255,7 @@ func (w *Sender) sendMessage(msg Msg) {
 				"action_type": msg.ActionType(),
 				"external_id": msg.ActionExternalID(),
 				"error":       err.Error(),
-			}).Warn("typing indicator action failed (non-critical, continuing flow)")
+			}).Warn("channel action failed (non-critical, continuing flow)")
 		}
 		return
 	}

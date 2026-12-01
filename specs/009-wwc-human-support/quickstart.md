@@ -1,5 +1,7 @@
 # Quickstart: WWC human-support forwarding
 
+> Amended 2026-12-01. The cases below still describe the pre-architecture draft. Current behaviour is covered by `go test ./handlers/weniwebchat/ -count=1` and [contracts/wwc-human-support.md](./contracts/wwc-human-support.md).
+
 ## Prerequisites
 
 - Go toolchain from `go.mod` (1.24).

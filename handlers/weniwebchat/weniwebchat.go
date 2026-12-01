@@ -59,7 +59,7 @@ type miMessage struct {
 	Longitude               string  `json:"longitude,omitempty"`
 	FromConversationStarter bool    `json:"from_conversation_starter,omitempty"`
 	Order                   miOrder `json:"order,omitempty"`
-	MessageID               string  `json:"message_id,omitempty"`
+	ID                      string  `json:"id,omitempty"`
 }
 
 type miProductItem struct {
@@ -153,9 +153,9 @@ func (h *handler) receiveMsg(ctx context.Context, channel courier.Channel, w htt
 		msg.WithMetadata(metadata)
 	}
 
-	if payload.Message.MessageID != "" {
-		if acceptInboundMessageID(payload.Message.MessageID) {
-			msg.WithExternalID(payload.Message.MessageID)
+	if payload.Message.ID != "" {
+		if acceptInboundMessageID(payload.Message.ID) {
+			msg.WithExternalID(payload.Message.ID)
 		} else {
 			noteRejectedMessageID(channel)
 		}
@@ -194,14 +194,11 @@ func incomingMsgMetadata(payload *miPayload) json.RawMessage {
 var timestamp = ""
 
 type moPayload struct {
-	Type           string    `json:"type" validate:"required"`
-	To             string    `json:"to"   validate:"required"`
-	From           string    `json:"from" validate:"required"`
-	Message        moMessage `json:"message"`
-	ChannelUUID    string    `json:"channel_uuid" validate:"required"`
-	MessageKind    string    `json:"message_kind,omitempty"`
-	Author         string    `json:"author,omitempty"`
-	AgentFirstName string    `json:"agent_first_name,omitempty"`
+	Type        string    `json:"type" validate:"required"`
+	To          string    `json:"to"   validate:"required"`
+	From        string    `json:"from" validate:"required"`
+	Message     moMessage `json:"message"`
+	ChannelUUID string    `json:"channel_uuid" validate:"required"`
 }
 
 type moMessage struct {
@@ -217,6 +214,7 @@ type moMessage struct {
 	CTAMessage   *courier.CTAMessage  `json:"cta_message,omitempty"`
 	Interactive  *wwcInteractive      `json:"interactive,omitempty"`
 	CustomData   json.RawMessage      `json:"custom_data,omitempty"`
+	Author       *wireAuthor          `json:"author,omitempty"`
 }
 
 // Interactive message structures
@@ -275,46 +273,30 @@ func (h *handler) SendMsg(ctx context.Context, msg courier.Msg) (courier.MsgStat
 	sendURL := fmt.Sprintf("%s/send", baseURL)
 	var logs []*courier.ChannelLog
 
-	if handled, st, err := h.sendControlEvent(ctx, msg, status, sendURL); handled {
-		return st, err
-	}
-
-	meta, metaErr := chatAuthorFromMetadata(msg.Metadata())
-	if metaErr != nil {
-		status.SetStatus(courier.MsgFailed)
-		return status, nil
-	}
+	author := authorFromMetadata(msg.Metadata())
 
 	// Check for product messages first
 	if len(msg.Products()) > 0 || msg.SendCatalog() {
-		return h.sendProductMessage(ctx, msg, status, sendURL, start, meta)
+		return h.sendProductMessage(ctx, msg, status, sendURL, start, author)
 	}
 
 	payload := newOutgoingMessage("message", msg.URN().Path(), msg.Channel().Address(), msg.QuickReplies(), msg.Channel().UUID().String())
-	payload.Author = meta.author
-	payload.AgentFirstName = meta.name
 
 	// sendPayload marshals and sends the payload, collecting logs
 	sendPayload := func() error {
+		payload.Message.Author = author
 		body, err := json.Marshal(&payload)
 		if err != nil {
 			elapsed := time.Since(start)
 			logs = append(logs, courier.NewChannelLogFromError("Error sending message", msg.Channel(), msg.ID(), elapsed, err))
 			return err
 		}
-		if meta.privileged {
-			rr, outcome := h.postPrivileged(ctx, sendURL, body, msg.UUID().String(), false, privilegedFields(msg, ""))
-			if rr != nil {
-				logs = append(logs, courier.NewChannelLogFromRR("Message Sent", msg.Channel(), msg.ID(), rr))
-			}
-			status.SetStatus(outcome)
-			return nil
-		}
 		req, _ := http.NewRequest(http.MethodPost, sendURL, bytes.NewBuffer(body))
 		req.Header.Set("Content-Type", "application/json")
 		idempotencyKey := fmt.Sprintf("%s-%d", msg.UUID().String(), time.Now().UnixNano())
 		res, err := utils.MakeHTTPRequestWithRetry(ctx, req, 3, 500*time.Millisecond, idempotencyKey)
 		if res != nil {
+			res.Request = redactAuthorName(res.Request)
 			logs = append(logs, courier.NewChannelLogFromRR("Message Sent", msg.Channel(), msg.ID(), res).WithError("Message Send Error", err))
 		}
 		return err
@@ -412,10 +394,12 @@ var _ courier.ActionSender = (*handler)(nil)
 // SendAction sends a specific action to the Weni Webchat API.
 // This method is specific to the Weni Webchat handler.
 func (h *handler) SendAction(ctx context.Context, msg courier.Msg) (courier.MsgStatus, error) {
-	if err := h.sendTyping(ctx, msg); err != nil {
-		return nil, err
+	switch msg.ActionType() {
+	case courier.MsgActionHumanSupportEvent, courier.MsgActionMessageStatus:
+		return nil, h.sendHumanSupportAction(ctx, msg)
+	default:
+		return nil, h.sendTyping(ctx, msg)
 	}
-	return nil, nil
 }
 
 // messageKind reads metadata.message_kind. Empty or invalid metadata yields "".
@@ -480,21 +464,19 @@ func normalizeQuickReplies(quickReplies []string) []string {
 
 // sendProductMessage handles sending product messages
 // All products are sent as product_list with sections containing product_items
-func (h *handler) sendProductMessage(ctx context.Context, msg courier.Msg, status courier.MsgStatus, sendURL string, start time.Time, meta chatAuthor) (courier.MsgStatus, error) {
+func (h *handler) sendProductMessage(ctx context.Context, msg courier.Msg, status courier.MsgStatus, sendURL string, start time.Time, author *wireAuthor) (courier.MsgStatus, error) {
 	products := msg.Products()
 
 	// Build base payload
 	basePayload := moPayload{
-		Type:           "message",
-		To:             msg.URN().Path(),
-		From:           msg.Channel().Address(),
-		ChannelUUID:    msg.Channel().UUID().String(),
-		MessageKind:    messageKind(msg),
-		Author:         meta.author,
-		AgentFirstName: meta.name,
+		Type:        "message",
+		To:          msg.URN().Path(),
+		From:        msg.Channel().Address(),
+		ChannelUUID: msg.Channel().UUID().String(),
 		Message: moMessage{
 			Type:      "interactive",
 			TimeStamp: getTimestamp(),
+			Author:    author,
 		},
 	}
 
@@ -755,20 +737,12 @@ func (h *handler) sendPayload(ctx context.Context, payload moPayload, status cou
 		return status, err
 	}
 
-	if payload.Author == authorHuman || payload.AgentFirstName != "" {
-		rr, outcome := h.postPrivileged(ctx, sendURL, body, msg.UUID().String(), false, privilegedFields(msg, ""))
-		if rr != nil {
-			status.AddLog(courier.NewChannelLogFromRR("Message Sent", msg.Channel(), msg.ID(), rr))
-		}
-		status.SetStatus(outcome)
-		return status, nil
-	}
-
 	req, _ := http.NewRequest(http.MethodPost, sendURL, bytes.NewBuffer(body))
 	req.Header.Set("Content-Type", "application/json")
 	idempotencyKey := fmt.Sprintf("%s-%d", payload.ChannelUUID, time.Now().UnixNano())
 	res, err := utils.MakeHTTPRequestWithRetry(ctx, req, 3, 500*time.Millisecond, idempotencyKey)
 	if res != nil {
+		res.Request = redactAuthorName(res.Request)
 		log := courier.NewChannelLogFromRR("Message Sent", msg.Channel(), msg.ID(), res).WithError("Message Send Error", err)
 		status.AddLog(log)
 	}

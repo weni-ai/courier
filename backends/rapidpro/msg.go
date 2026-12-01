@@ -929,7 +929,11 @@ WHERE
 	AND u.identity = $2
 	AND m.visibility = 'V'
 	AND m.metadata IS NOT NULL
+
+
 	AND m.metadata::text LIKE '%"cc"%'
+
+
 ORDER BY
 	m.id DESC
 LIMIT 1

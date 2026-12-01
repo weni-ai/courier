@@ -6,13 +6,15 @@
 
 **Created**: 2026-11-23
 
-**Status**: Draft
+**Status**: Amended 2026-12-01 to architecture `arch-v1`
+
+The wire in force is [contracts/wwc-human-support.md](./contracts/wwc-human-support.md). Sections below that describe a bearer token, `human_support_started`, `agent_first_name`, `typing_stop`, or `message_id` on the receive body are the pre-architecture draft.
 
 ## Inheritance from Product Spec
 
-- Product Spec: Atendimento humano visível no Shopping Assistant (tag, marcos, horário, status de leitura e nome do atendente) — https://github.com/weni-ai/vtex-cx-experience-specs/blob/59dabf0b030431fae835756a43aa7efd8d58f953/specs/009-sa-human-support-status/spec.md
-- Pinned version: `59dabf0b030431fae835756a43aa7efd8d58f953`
-- Architecture doc: none
+- Product Spec: `vtex-cx-experience-specs/specs/009-sa-human-support-status/spec.md`
+- Pinned version: `5dbf6b398115c695326e59d65ce7113a8acaa97d`
+- Architecture doc: `vtex-cx-experience-specs/specs/009-sa-human-support-status/architecture.md` (`arch-v1`)
 - Inherited binding decisions: BD-001 (only the Shopping Assistant changes; WhatsApp and the Live Desk screen stay as they are); BD-002 (read status only on shopper messages sent during human support, and Read only after Live Desk confirmation); BD-003 (the shopper sees only the agent's first name, never surname, photo, e-mail, or the time of the read); BD-004 (every balloon or card sent from launch carries a time, in every mode); BD-005 (no merchant setting; every Shopping Assistant channel); BD-006 (one delivery, and only when tag, milestones, time, status including Read, agent name, and typing-with-name all exist); BD-007 (milestones, names, status, and times stay in conversation history and come back the same on reload); BD-008 (composer text, the AI transfer announcement, the voice screen, the launcher, the preview, and the unread counter do not change)
 - Scope of this spec: the Weni Web Chat hop inside Courier. Accept human-support facts the Engine queue already carries, POST them to weni-webchat-socket `POST {base_url}/send` in the socket's privileged shapes, and store the shopper `message_id` the socket puts on the existing receive callback so Engine can name those rows later
 - Divergences: none

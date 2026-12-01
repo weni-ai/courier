@@ -1,5 +1,7 @@
 # Research: WWC human-support forwarding
 
+> Amended 2026-12-01. Decisions below that mention `postPrivileged`, a bearer token, `agent_first_name`, or a 404 retry are the pre-architecture draft. The wire in force is [contracts/wwc-human-support.md](./contracts/wwc-human-support.md).
+
 The engineering spec already fixed the product behaviour. These decisions are how that behaviour sits on the current code.
 
 ## 1. Where the privileged retry lives

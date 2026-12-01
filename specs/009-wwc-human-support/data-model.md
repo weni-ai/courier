@@ -1,5 +1,7 @@
 # Data Model: WWC human-support forwarding
 
+> Amended 2026-12-01. The table below still lists the pre-architecture keys. The wire in force is [contracts/wwc-human-support.md](./contracts/wwc-human-support.md): `action_type` `human_support_event` or `message_status`, nested bodies, and `author` as an object. `message.id` on receive is stored as `external_id`.
+
 No new table, column, or index. The previous Courier image still reads `msgs_msg`.
 
 ## Queue message (existing `msgs_msg` row)

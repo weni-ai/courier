@@ -1,5 +1,7 @@
 # Implementation Plan: WWC human-support forwarding
 
+> Amended 2026-12-01. The wire in force is [contracts/wwc-human-support.md](./contracts/wwc-human-support.md). The steps below still describe the pre-architecture draft (bearer token, `human_support_started`, `agent_first_name`).
+
 **Branch**: `009-wwc-human-support` | **Date**: 2026-11-23 | **Spec**: [spec.md](./spec.md)
 
 **Input**: Feature specification from `/specs/009-wwc-human-support/spec.md`

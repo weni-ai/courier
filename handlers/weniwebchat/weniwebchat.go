@@ -16,7 +16,6 @@ import (
 	"github.com/nyaruka/courier/handlers"
 	"github.com/nyaruka/courier/utils"
 	"github.com/nyaruka/gocommon/urns"
-	er "github.com/pkg/errors"
 )
 
 const (
@@ -60,6 +59,7 @@ type miMessage struct {
 	Longitude               string  `json:"longitude,omitempty"`
 	FromConversationStarter bool    `json:"from_conversation_starter,omitempty"`
 	Order                   miOrder `json:"order,omitempty"`
+	ID                      string  `json:"id,omitempty"`
 }
 
 type miProductItem struct {
@@ -153,6 +153,14 @@ func (h *handler) receiveMsg(ctx context.Context, channel courier.Channel, w htt
 		msg.WithMetadata(metadata)
 	}
 
+	if payload.Message.ID != "" {
+		if acceptInboundMessageID(payload.Message.ID) {
+			msg.WithExternalID(payload.Message.ID)
+		} else {
+			noteRejectedMessageID(channel)
+		}
+	}
+
 	return handlers.WriteMsgsAndResponse(ctx, h, []courier.Msg{msg}, w, r)
 }
 
@@ -206,6 +214,7 @@ type moMessage struct {
 	CTAMessage   *courier.CTAMessage  `json:"cta_message,omitempty"`
 	Interactive  *wwcInteractive      `json:"interactive,omitempty"`
 	CustomData   json.RawMessage      `json:"custom_data,omitempty"`
+	Author       *wireAuthor          `json:"author,omitempty"`
 }
 
 // Interactive message structures
@@ -264,15 +273,18 @@ func (h *handler) SendMsg(ctx context.Context, msg courier.Msg) (courier.MsgStat
 	sendURL := fmt.Sprintf("%s/send", baseURL)
 	var logs []*courier.ChannelLog
 
+	author := authorFromMetadata(msg.Metadata())
+
 	// Check for product messages first
 	if len(msg.Products()) > 0 || msg.SendCatalog() {
-		return h.sendProductMessage(ctx, msg, status, sendURL, start)
+		return h.sendProductMessage(ctx, msg, status, sendURL, start, author)
 	}
 
 	payload := newOutgoingMessage("message", msg.URN().Path(), msg.Channel().Address(), msg.QuickReplies(), msg.Channel().UUID().String())
 
 	// sendPayload marshals and sends the payload, collecting logs
 	sendPayload := func() error {
+		payload.Message.Author = author
 		body, err := json.Marshal(&payload)
 		if err != nil {
 			elapsed := time.Since(start)
@@ -284,6 +296,7 @@ func (h *handler) SendMsg(ctx context.Context, msg courier.Msg) (courier.MsgStat
 		idempotencyKey := fmt.Sprintf("%s-%d", msg.UUID().String(), time.Now().UnixNano())
 		res, err := utils.MakeHTTPRequestWithRetry(ctx, req, 3, 500*time.Millisecond, idempotencyKey)
 		if res != nil {
+			res.Request = redactAuthorName(res.Request)
 			logs = append(logs, courier.NewChannelLogFromRR("Message Sent", msg.Channel(), msg.ID(), res).WithError("Message Send Error", err))
 		}
 		return err
@@ -336,6 +349,9 @@ func (h *handler) SendMsg(ctx context.Context, msg courier.Msg) (courier.MsgStat
 				status.SetStatus(courier.MsgFailed)
 				break
 			}
+			if status.Status() != courier.MsgSent {
+				break
+			}
 		}
 	} else {
 		payload.Message = moMessage{
@@ -378,38 +394,12 @@ var _ courier.ActionSender = (*handler)(nil)
 // SendAction sends a specific action to the Weni Webchat API.
 // This method is specific to the Weni Webchat handler.
 func (h *handler) SendAction(ctx context.Context, msg courier.Msg) (courier.MsgStatus, error) {
-	baseURL := msg.Channel().StringConfigForKey(courier.ConfigBaseURL, "")
-	if baseURL == "" {
-		return nil, errors.New("blank base_url")
+	switch msg.ActionType() {
+	case courier.MsgActionHumanSupportEvent, courier.MsgActionMessageStatus:
+		return nil, h.sendHumanSupportAction(ctx, msg)
+	default:
+		return nil, h.sendTyping(ctx, msg)
 	}
-
-	sendURL := fmt.Sprintf("%s/send", baseURL)
-
-	// Create payload for typing indicator
-	payload := map[string]interface{}{
-		"type":         "typing_start",
-		"to":           msg.URN().Path(),
-		"from":         "ai-assistant",
-		"channel_uuid": msg.Channel().UUID().String(),
-	}
-
-	// build request
-	body, err := json.Marshal(&payload)
-	if err != nil {
-		return nil, er.Wrap(err, "HTTP request failed")
-	}
-
-	req, _ := http.NewRequest(http.MethodPost, sendURL, bytes.NewBuffer(body))
-	req.Header.Set("Content-Type", "application/json")
-	res, err := utils.MakeHTTPRequest(req)
-	if err != nil {
-		return nil, er.Wrap(err, "HTTP request failed")
-	}
-	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return nil, fmt.Errorf("weni webchat API error (%d): %s", res.StatusCode, string(res.Body))
-	}
-
-	return nil, nil
 }
 
 func newOutgoingMessage(payType, to, from string, quickReplies []string, channelUUID string) *moPayload {
@@ -465,7 +455,7 @@ func normalizeQuickReplies(quickReplies []string) []string {
 
 // sendProductMessage handles sending product messages
 // All products are sent as product_list with sections containing product_items
-func (h *handler) sendProductMessage(ctx context.Context, msg courier.Msg, status courier.MsgStatus, sendURL string, start time.Time) (courier.MsgStatus, error) {
+func (h *handler) sendProductMessage(ctx context.Context, msg courier.Msg, status courier.MsgStatus, sendURL string, start time.Time, author *wireAuthor) (courier.MsgStatus, error) {
 	products := msg.Products()
 
 	// Build base payload
@@ -477,6 +467,7 @@ func (h *handler) sendProductMessage(ctx context.Context, msg courier.Msg, statu
 		Message: moMessage{
 			Type:      "interactive",
 			TimeStamp: getTimestamp(),
+			Author:    author,
 		},
 	}
 
@@ -536,7 +527,7 @@ func (h *handler) sendProductMessage(ctx context.Context, msg courier.Msg, statu
 		payload.Message.Interactive = &interactive
 		payload.Message.CustomData = customDataFromMetadata(msg.Metadata())
 
-		return h.sendPayload(ctx, payload, status, sendURL, start, msg.Channel(), msg.ID())
+		return h.sendPayload(ctx, payload, status, sendURL, start, msg)
 	}
 
 	// Extract sections with their products
@@ -575,8 +566,8 @@ func (h *handler) sendProductMessage(ctx context.Context, msg courier.Msg, statu
 			payload.Message.CustomData = customDataFromMetadata(msg.Metadata())
 		}
 
-		status, err := h.sendPayload(ctx, payload, status, sendURL, start, msg.Channel(), msg.ID())
-		if err != nil {
+		status, err := h.sendPayload(ctx, payload, status, sendURL, start, msg)
+		if err != nil || status.Status() != courier.MsgSent {
 			return status, err
 		}
 	}
@@ -727,11 +718,11 @@ func buildProductBatches(sections []wwcSection) [][]wwcSection {
 }
 
 // sendPayload sends a payload to the Weni Webchat API
-func (h *handler) sendPayload(ctx context.Context, payload moPayload, status courier.MsgStatus, sendURL string, start time.Time, channel courier.Channel, msgID courier.MsgID) (courier.MsgStatus, error) {
+func (h *handler) sendPayload(ctx context.Context, payload moPayload, status courier.MsgStatus, sendURL string, start time.Time, msg courier.Msg) (courier.MsgStatus, error) {
 	body, err := json.Marshal(&payload)
 	if err != nil {
 		elapsed := time.Since(start)
-		log := courier.NewChannelLogFromError("Error sending message", channel, msgID, elapsed, err)
+		log := courier.NewChannelLogFromError("Error sending message", msg.Channel(), msg.ID(), elapsed, err)
 		status.AddLog(log)
 		status.SetStatus(courier.MsgFailed)
 		return status, err
@@ -742,7 +733,8 @@ func (h *handler) sendPayload(ctx context.Context, payload moPayload, status cou
 	idempotencyKey := fmt.Sprintf("%s-%d", payload.ChannelUUID, time.Now().UnixNano())
 	res, err := utils.MakeHTTPRequestWithRetry(ctx, req, 3, 500*time.Millisecond, idempotencyKey)
 	if res != nil {
-		log := courier.NewChannelLogFromRR("Message Sent", channel, msgID, res).WithError("Message Send Error", err)
+		res.Request = redactAuthorName(res.Request)
+		log := courier.NewChannelLogFromRR("Message Sent", msg.Channel(), msg.ID(), res).WithError("Message Send Error", err)
 		status.AddLog(log)
 	}
 	if err != nil {

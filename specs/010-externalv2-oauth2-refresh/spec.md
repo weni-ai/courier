@@ -2,7 +2,7 @@
 
 **Repository**: courier (weni-ai/courier) — backend
 
-**Feature Branch**: `[009-externalv2-oauth2-refresh]`
+**Feature Branch**: `[010-externalv2-oauth2-refresh]`
 
 **Created**: 2026-11-26
 

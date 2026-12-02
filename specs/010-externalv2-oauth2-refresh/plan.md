@@ -1,8 +1,8 @@
 # Implementation Plan: ExternalV2 OAuth2 Access-Token Refresh
 
-**Branch**: `009-externalv2-oauth2-refresh` | **Date**: 2026-11-26 | **Spec**: [spec.md](./spec.md)
+**Branch**: `010-externalv2-oauth2-refresh` | **Date**: 2026-11-26 | **Spec**: [spec.md](./spec.md)
 
-**Input**: Feature specification from `/specs/009-externalv2-oauth2-refresh/spec.md`
+**Input**: Feature specification from `/specs/010-externalv2-oauth2-refresh/spec.md`
 
 ## Summary
 
@@ -58,7 +58,7 @@ Opt-in OAuth2 access-token renewal for the `E2` send path. A channel that sets `
 ### Documentation (this feature)
 
 ```text
-specs/009-externalv2-oauth2-refresh/
+specs/010-externalv2-oauth2-refresh/
 ├── spec.md
 ├── plan.md                      # This file (/speckit-plan command output)
 ├── research.md                  # Phase 0 output
@@ -93,7 +93,7 @@ WENI-CHANGELOG.md                # modified: release entry
 ## Inherited Context
 
 - Product Spec: none
-- Engineering Spec: `specs/009-externalv2-oauth2-refresh/spec.md`
+- Engineering Spec: `specs/010-externalv2-oauth2-refresh/spec.md`
 
 ## Delivery Sequence
 

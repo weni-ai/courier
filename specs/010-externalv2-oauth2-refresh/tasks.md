@@ -5,7 +5,7 @@ description: "Task list for ExternalV2 OAuth2 access-token refresh"
 
 # Tasks: ExternalV2 OAuth2 Access-Token Refresh
 
-**Input**: Design documents from `/specs/009-externalv2-oauth2-refresh/`
+**Input**: Design documents from `/specs/010-externalv2-oauth2-refresh/`
 
 **Prerequisites**: [plan.md](./plan.md), [spec.md](./spec.md), [research.md](./research.md), [data-model.md](./data-model.md), [contracts/e2-token-refresh.md](./contracts/e2-token-refresh.md), [quickstart.md](./quickstart.md)
 
@@ -44,7 +44,7 @@ Only these paths may change: `handlers/externalv2/token_refresh.go`, `handlers/e
 
 **Checkpoint**: `go test ./handlers/externalv2/ -run 'TestParseTokenRefresh|TestTokenRefreshWhen|TestLookupJSONPath|TestParseExpiresInSeconds'` is green and the existing tests still pass.
 
-- [X] T001 Create the feature branch `009-externalv2-oauth2-refresh` from `main` (the repository is on `main` today, and the T046 and T049 diffs against `main` need a branch), then run `go test -p=1 ./handlers/externalv2/... -count=1` and record that it is green before any change.
+- [X] T001 Create the feature branch `010-externalv2-oauth2-refresh` from `main` (the repository is on `main` today, and the T046 and T049 diffs against `main` need a branch), then run `go test -p=1 ./handlers/externalv2/... -count=1` and record that it is green before any change.
   Commit: **no commit**
 
 - [X] T002 Add `TestParseTokenRefreshDisabled` in `handlers/externalv2/token_refresh_test.go`: key absent, `""`, `"false"`, `"no"`, `"0"`, `"enabled"`, and a non-string config value each return `(nil, nil)` using a `courier.NewMockChannel` config. (AC-01)
@@ -233,7 +233,7 @@ Only these paths may change: `handlers/externalv2/token_refresh.go`, `handlers/e
 
 ## Final Phase: Verification
 
-- [ ] T049 Run, in this order, and report the real output: `go test -p=1 ./handlers/externalv2/... -count=1`; then `go vet ./...`; then `gofmt -l handlers/externalv2` (must print nothing). Also run `git diff --stat main...HEAD` and confirm that the source and doc files it lists are only the six paths in the scope guard (`handlers/externalv2/doc.md`, `externalv2.go`, `externalv2_test.go`, `token_refresh.go`, `token_refresh_test.go`, `WENI-CHANGELOG.md`), plus the spec material under `specs/009-externalv2-oauth2-refresh/` and `.specify/feature.json`; and run the checks listed in [quickstart.md](./quickstart.md) (no secret reaches a logger or channel log). If `go vet ./...` reports a problem in a package outside `handlers/externalv2`, record it and do not fix it here (Principle XVI). Then do the pilot-channel manual check and record the observed token calls and config writes next to the declared peak in the PR description.
+- [ ] T049 Run, in this order, and report the real output: `go test -p=1 ./handlers/externalv2/... -count=1`; then `go vet ./...`; then `gofmt -l handlers/externalv2` (must print nothing). Also run `git diff --stat main...HEAD` and confirm that the source and doc files it lists are only the six paths in the scope guard (`handlers/externalv2/doc.md`, `externalv2.go`, `externalv2_test.go`, `token_refresh.go`, `token_refresh_test.go`, `WENI-CHANGELOG.md`), plus the spec material under `specs/010-externalv2-oauth2-refresh/` and `.specify/feature.json`; and run the checks listed in [quickstart.md](./quickstart.md) (no secret reaches a logger or channel log). If `go vet ./...` reports a problem in a package outside `handlers/externalv2`, record it and do not fix it here (Principle XVI). Then do the pilot-channel manual check and record the observed token calls and config writes next to the declared peak in the PR description.
   Commit: **no commit**
 
 ---

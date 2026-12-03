@@ -38,7 +38,7 @@ go test ./handlers/externalv2/ -count=1 -run 'TestSendingTokenRefresh|TestSendin
 
 ## Checks to read the diff against
 
-- `git diff --stat main...HEAD` lists, as source and docs, only `handlers/externalv2/*` and `WENI-CHANGELOG.md`; the rest is `specs/010-externalv2-oauth2-refresh/**` and `.specify/feature.json`.
+- `git diff --stat main...HEAD` lists, as source and docs, only `handlers/externalv2/*` and `WENI-CHANGELOG.md`; the rest is `specs/011-externalv2-oauth2-refresh/**` and `.specify/feature.json`.
 - `git diff -- handlers/externalv2/externalv2.go` does not touch `receiveMessage`, `receiveStatus`, `receiveStopContact`.
 - `rg -n 'client_secret|refresh_token|access_token' handlers/externalv2/*.go` finds no value that is written to a logger or a channel log.
 

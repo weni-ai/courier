@@ -1,3 +1,7 @@
+1.82.1
+----------
+ * fix: decode JSON escapes in message metadata strings for WWC catalog messages
+
 1.82.0
 ----------
  * feat: send WAC handover context to Nexus on control_passed

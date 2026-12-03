@@ -1030,32 +1030,28 @@ func (m *DBMsg) Header() string {
 	if m.Metadata_ == nil {
 		return ""
 	}
-	header, _, _, _ := jsonparser.Get(*m.Metadata_, "header")
-	return string(header)
+	return courier.MetadataString(*m.Metadata_, "header")
 }
 
 func (m *DBMsg) Body() string {
 	if m.Metadata_ == nil {
 		return ""
 	}
-	body, _, _, _ := jsonparser.Get(*m.Metadata_, "body")
-	return string(body)
+	return courier.MetadataString(*m.Metadata_, "body")
 }
 
 func (m *DBMsg) Footer() string {
 	if m.Metadata_ == nil {
 		return ""
 	}
-	footer, _, _, _ := jsonparser.Get(*m.Metadata_, "footer")
-	return string(footer)
+	return courier.MetadataString(*m.Metadata_, "footer")
 }
 
 func (m *DBMsg) Action() string {
 	if m.Metadata_ == nil {
 		return ""
 	}
-	action, _, _, _ := jsonparser.Get(*m.Metadata_, "action")
-	return string(action)
+	return courier.MetadataString(*m.Metadata_, "action")
 }
 
 func (m *DBMsg) SendCatalog() bool {
@@ -1094,8 +1090,7 @@ func (m *DBMsg) HeaderText() string {
 	if m.Metadata_ == nil {
 		return ""
 	}
-	byteValue, _, _, _ := jsonparser.Get(*m.Metadata_, "header_text")
-	return string(byteValue)
+	return courier.MetadataString(*m.Metadata_, "header_text")
 }
 
 func (m *DBMsg) InteractionType() string {

@@ -432,6 +432,13 @@ type moPayload struct {
 						Billable     bool   `json:"billable"`
 						Category     string `json:"category"`
 					} `json:"pricing"`
+					Errors []struct {
+						Code      int    `json:"code"`
+						Title     string `json:"title"`
+						ErrorData struct {
+							Details string `json:"details"`
+						} `json:"error_data"`
+					} `json:"errors"`
 				} `json:"statuses"`
 				Errors []struct {
 					Code  int    `json:"code"`
@@ -1519,6 +1526,12 @@ func (h *handler) processCloudWhatsAppPayload(ctx context.Context, channel couri
 					recipientID = status.RecipientUserID
 				}
 
+				failureReason := ""
+				if msgStatus == courier.MsgFailed && len(status.Errors) > 0 {
+					first := status.Errors[0]
+					failureReason = courier.FailureReasonFromParts(first.Code, first.Title, first.ErrorData.Details)
+				}
+
 				if (msgStatus == courier.MsgDelivered || msgStatus == courier.MsgRead) &&
 					channel.Address() != h.Server().Config().WhatsappCloudDemoAddress {
 
@@ -1576,6 +1589,12 @@ func (h *handler) processCloudWhatsAppPayload(ctx context.Context, channel couri
 									templateType,
 									0,
 								)
+								if msgStatus == courier.MsgFailed {
+									if failureReason != "" {
+										statusMsg.Metadata = &templates.FailureMetadata{FailureReason: failureReason}
+									}
+									courier.LogFailedStatusPublished(channel.UUID().String(), status.ID, "", "templates", templates.RoutingKeyStatus, failureReason != "")
+								}
 								h.Server().Templates().SendAsync(statusMsg, templates.RoutingKeyStatus, nil, nil)
 							}
 						}

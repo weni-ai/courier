@@ -38,4 +38,4 @@
 
 ## Notes
 
-- Validation passed on the first pass (2026-12-02). Re-checked the same day after the scope change: the reason goes on `template-send`, `template-status`, and billing `status-update`, for any failed message, not only WAC templates. AC-01 through AC-06 each have a row in Test Strategy. The feature persists nothing; rollback is a binary redeploy. No Product Spec, so Inheritance was not used.
+- Validation passed on the first pass (2026-12-02). Re-checked 2026-12-03: the reason goes only on `template-send` and `template-status`. Billing is unchanged. AC-01 through AC-06 each have a row in Test Strategy. The feature persists nothing; rollback is a binary redeploy. No Product Spec, so Inheritance was not used.

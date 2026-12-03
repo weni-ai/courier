@@ -1,6 +1,10 @@
-1.82.1
+1.82.2
 ----------
  * fix: decode JSON escapes in message metadata strings for WWC catalog messages
+
+1.82.1
+----------
+ * chore: update speckit to vtex-cx-engineering 1.2.0 and add vtex-cx-review
 
 1.82.0
 ----------

@@ -1,19 +1,37 @@
 <!--
 Sync Impact Report:
-- Version change: 1.0.0 → 2.0.0 (MAJOR: Principle V redefined)
+- Version change: 2.0.0 → 2.1.0 (MINOR: new principles added and existing guidance
+  materially expanded from the 1.2.0 canonical bases; no principle removed, renumbered
+  or redefined)
 - Modified principles:
-  V. Specification Traceability — a product spec is no longer mandatory; an engineering
-     spec may also originate in engineering and then opens with `## Origin Without Product Spec`
-  VI. No Silent Divergence — scoped to engineering specs derived from a product spec
-- Added principles: none
+  III. Structured, Privacy-Safe Observability — errors MUST NOT be silently swallowed
+  IX. Never Trust the Client — no interpolation of external input into queries, commands,
+      templates, file paths or outbound URLs; webhook authenticity, expiry and replay
+      checks before side effects with server-fixed algorithms and constant-time comparison;
+      documented exception for providers that offer no signing mechanism
+  X. Fail Gracefully and Predictably — multi-step writes MUST be atomic
+  XII. Stateless, Peak-Sized Services — bounded and indexed queries, no N+1, no OS
+      processes in request handlers, asynchronous bulk work, scoped shared-cache keys
+  XIV. Tests Exercise Flows — real entry point, authorization and persistence layer;
+      refusal paths
+  XV. Explicit Over Clever — the "comments explain why" rule moved to Principle XVII
+      (rule kept, not weakened)
+- Added principles:
+  XVII. Code Clarity and Language
+  XVIII. Proportional Design
+  XIX. Verification Integrity
+  XX. Explicit, Scoped Authorization
+  XXI. Backward-Compatible Data Evolution
 - Added sections: none
 - Removed sections: none
-- Other edits: Development Workflow — PRs reference their engineering spec on either path
+- Other edits: Technology Stack — Prometheus `/c/metrics` listed; Development Workflow —
+  CI service containers framed as the hermetic test harness (Principle XIX)
+- Numbering: existing principles I–XVI keep their numbers because specs in `specs/`
+  cite them by number; new principles are appended.
 - Templates requiring updates:
   ✅ .specify/templates/plan-template.md — Constitution Check defers to this file; no edit required
-  ✅ .specify/presets/vtex-cx-engineering/templates/spec-template.md — already provides both
-     `## Inheritance from Product Spec` and `## Origin Without Product Spec`
-  ✅ .specify/presets/vtex-cx-engineering/commands/speckit.specify.md — already branches on both paths
+  ✅ .specify/presets/vtex-cx-engineering/templates/spec-template.md — no edit required
+  ✅ .specify/extensions/vtex-cx-review — reads the `Domains:` provenance line below; no edit required
   ✅ .specify/templates/tasks-template.md — no edit required
 - Follow-up TODOs:
   TODO(PRODUCT_SPEC_REPO): the product-spec repository that derived engineering specs inherit
@@ -26,9 +44,14 @@ Sync Impact Report:
     errors but not HTTP 500; evaluate against Principle XI in a dedicated change.
   TODO(SPOOL_EXCEPTION): the local-disk spool is accepted as a documented exception to Principle XII;
     revisit when a shared durable fallback is available.
+  TODO(STATUS_AUTH): audit authentication of the operational/status endpoints against
+    Principles IX and XX.
+  TODO(METRICS_AUTH): decide and document the access policy for the metrics endpoint
+    (Principle XX).
+  TODO(WEBHOOK_REPLAY): audit replay/expiry protection of signed webhooks (Principle IX).
 
 Provenance:
-- Source: weni-ai/vtex-cx-engineering-constitutions (main)
+- Source: weni-ai/vtex-cx-engineering-constitutions (main, release 1.2.0)
 - Bases: base-constitution.md, backend/base-constitution.md
 - Domains: backend
 - Precedence: root > backend > project adaptation
@@ -78,9 +101,14 @@ common and most damaging breaches; prevention is far cheaper than remediation.
 - Channel logs MUST redact provider credentials before persistence.
 - Errors MUST be traceable across components through correlation identifiers
   (channel UUID, channel-log UUID, message UUID / external ID).
+- Errors MUST NOT be silently swallowed: a returned `error` MUST either be
+  handled explicitly as part of expected control flow or recorded with
+  structured context (log fields, channel-log error, errored status). Discarding
+  an error with `_` or an empty branch MUST be justified where it happens.
 
 **Rationale:** structured, privacy-safe telemetry is what makes incidents
-diagnosable without creating new data-exposure risks.
+diagnosable without creating new data-exposure risks, while forbidding silent
+error discards prevents failures from disappearing without a trace.
 
 ### IV. Versioned Contracts
 
@@ -189,19 +217,36 @@ predictable upgrade expectations.
 ### IX. Never Trust the Client
 
 - Everything reaching Courier from outside — provider webhooks, Weni Webchat
-  clients, internal API callers — MUST be treated as potentially malicious,
-  incomplete, or incorrect until validated.
+  clients, internal API callers, queue messages — MUST be treated as potentially
+  malicious, incomplete, or incorrect until validated.
 - Every external input MUST be validated for type, format, range, and business
   rules at the handler boundary (`handlers/<channel>/`) before it is written as a
   message, status, or event.
-- When a provider supports request signing (e.g. `X-Hub-Signature` for Meta
-  channels), the handler MUST verify the signature before processing the payload.
+- External input MUST NOT be interpolated directly into SQL (use `sqlx` bound
+  parameters), shell commands, templates, file paths, or outbound URLs. Media and
+  callback URLs taken from a payload MUST be validated before Courier fetches
+  them.
+- Inbound webhooks and tokens MUST be verified for authenticity before any side
+  effect (DB write, queue push, outbound call). Where the provider supplies
+  signatures, timestamps, or nonces (e.g. `X-Hub-Signature` for Meta channels),
+  the handler MUST verify the signature with a server-fixed algorithm, compare
+  secrets in constant time (`hmac.Equal` / `subtle.ConstantTimeCompare`), and
+  reject expired or replayed requests.
+- **Documented exception — providers without signing:** for providers that offer
+  no signature or token mechanism, authenticity rests on the unguessable channel
+  UUID in the route (`/c/<type>/<uuid>/...`) plus any shared secret the channel
+  config allows. A spec adding or changing such a handler MUST record which
+  mechanism replaces the signature.
 - Authorization MUST be enforced server-side on every request, regardless of
-  checks performed by the caller.
+  checks performed by the caller (Principle XX).
 
-**Rationale:** clients run outside the server's control and can be inspected,
-modified, or bypassed. Server-side validation prevents injection, data
-corruption, and privilege escalation that client-side checks can never stop.
+**Rationale:** clients and external producers run outside the server's control
+and can be inspected, modified, replayed, or bypassed. Validating inputs,
+parameterizing queries and outbound targets, and verifying authenticity before
+side effects prevent injection, SSRF, replay, and privilege escalation that
+client-side checks can never stop. The unsigned-provider exception exists because
+Courier cannot impose signing on third-party providers; making it explicit per
+handler keeps the weaker path visible.
 
 ### X. Fail Gracefully and Predictably
 
@@ -210,13 +255,18 @@ corruption, and privilege escalation that client-side checks can never stop.
   indefinitely. Outbound HTTP MUST use the shared clients in `utils/http.go`
   (`GetHTTPClient`/`MakeHTTPRequest*`) or a client with an explicit timeout;
   `http.DefaultClient` MUST NOT be used.
+- Multi-step writes that must succeed or fail together MUST run atomically (a
+  single SQL transaction, or an atomic Redis script such as a Lua
+  compare-and-set) so a partial failure cannot leave persisted state
+  inconsistent or trigger external side effects before the write commits.
 - Failures MUST be handled explicitly and surfaced as consistent responses
   (`handlers/responses.go`, channel-log errors, `MsgStatus` errored/failed) —
   never as unhandled panics or leaked internal details to webhook callers.
 
-**Rationale:** failure is a certainty, not an edge case. Handling it explicitly
-keeps partial outages contained and observable instead of letting one failing
-provider take down the gateway or expose internals.
+**Rationale:** failure is a certainty, not an edge case. Timeouts, atomic writes,
+and explicit error boundaries keep partial outages contained and observable
+instead of letting one failing provider corrupt state, take down the gateway, or
+expose internals.
 
 ### XI. Bounded Retry Over REST
 
@@ -254,12 +304,25 @@ vanishing between two services that each believe they succeeded.
   back to the database. New features MUST NOT add other local-disk state.
 - The peak load a feature is expected to sustain MUST be declared in its
   engineering spec, stated as peak and not as average.
+- Collection queries MUST be bounded (`LIMIT`, batch size, or explicit cap) and
+  served by an index on their hot filter path; N+1 query loops and spawning OS
+  processes inside request handlers MUST NOT be introduced.
+- Long-running bulk or fan-out work SHOULD run asynchronously (queues, `batch`
+  committers, background workers) and idempotently rather than blocking webhook
+  handling.
+- Shared cache keys in Redis/Valkey for scoped data MUST include the scope
+  identifier (channel UUID or org ID, plus contact identifier when contact
+  specific), MUST set an explicit TTL, and MUST be invalidated or versioned by
+  every write path that mutates the underlying data.
 
 **Rationale:** capacity is a design input, not an incident discovery; sizing for
 average traffic fails exactly at seasonal peaks. Statelessness is what makes
-adding instances a valid answer to load. The spool exception is accepted because
-it is the inherited mechanism that prevents message loss during database
-outages; it holds no state shared across requests and drains automatically.
+adding instances a valid answer to load, and bounded queries, background
+offloading, and scope-isolated caches are what let those instances sustain the
+declared peak without exhausting connections or leaking data across channels and
+orgs. The spool exception is accepted because it is the inherited mechanism that
+prevents message loss during database outages; it holds no state shared across
+requests and drains automatically.
 
 ### XIII. Diagnosable Errors
 
@@ -277,19 +340,24 @@ keeping reports free of personal data, as Principle III requires.
 
 ### XIV. Tests Exercise Flows
 
-- Every flow MUST have at least one test covering the complete use case from
-  input to resulting effect: inbound webhook → written msg/status/event via
-  `RunChannelTestCases`, and outgoing send → provider request and resulting
-  status via `RunChannelSendTestCases`.
+- Every flow MUST have at least one test covering the complete use case through
+  its real entry point, authenticity/authorization check, and persistence layer:
+  inbound webhook → written msg/status/event via `RunChannelTestCases`, and
+  outgoing send → provider request and resulting status via
+  `RunChannelSendTestCases`.
 - Isolated unit tests SHOULD be used for edge cases and input variations, but
   MUST NOT be the only coverage a flow has.
 - Every flow MUST cover its success path and its failure paths (invalid payload,
-  bad signature, provider 4xx/5xx, timeout). An error path no test exercises MUST
-  NOT be considered covered.
+  provider 4xx/5xx, timeout). An error path no test exercises MUST NOT be
+  considered covered.
+- Every flow guarded by a signature, token, or credential MUST also cover refusal
+  paths (missing or bad signature, wrong token, unknown or inactive channel)
+  proving the request is rejected and leaves persisted state unchanged.
 
 **Rationale:** isolated tests can be green while their composition is broken.
-Flow tests prove the pieces work together, and failure paths are the least
-exercised in development and the most expensive in production.
+Flow tests through the real entry point prove routing, authenticity checks, and
+persistence work together, and failure and refusal paths are the least exercised
+in development and the most expensive in production.
 
 ### XV. Explicit Over Clever
 
@@ -298,14 +366,12 @@ exercised in development and the most expensive in production.
 - Any literal that carries meaning — threshold, limit, timeout, retry count,
   provider API version, payload size cap — MUST be a named constant. Literals
   with no meaning beyond their value (index 0, increment 1) are exempt.
-- Comments MUST explain why: the constraint, trade-off, or non-obvious provider
-  behaviour. A comment that restates the code signals the code SHOULD be
-  rewritten.
+- Comment rules live in Principle XVII.
 
 **Rationale:** code is read far more often than written, usually without the
 context that made the clever version feel obvious. An unexplained literal is a
-decision nobody can review; why-comments preserve what code cannot carry
-without going stale.
+decision nobody can review; explicit control flow and named constants make
+operational limits auditable at the call site.
 
 ### XVI. Contained Changes
 
@@ -322,17 +388,133 @@ a revert into a choice between losing the fix and keeping an unrelated
 regression. In a fork, out-of-scope edits to upstream code also make future
 upstream merges harder.
 
+### XVII. Code Clarity and Language
+
+- All code, identifiers, comments, commit messages, and technical documentation
+  (including `specs/`) MUST be written in English; provider- or domain-specific
+  terms that only carry meaning in their original language MAY remain
+  untranslated.
+- Code MUST prioritize clarity over brevity or cleverness.
+- Comments MUST explain why: the constraint, trade-off, or non-obvious provider
+  behaviour. They MUST NOT restate what the code already expresses; code that
+  needs a comment to explain what it does SHOULD be rewritten to say it directly.
+- Dead branches and commented-out code MUST NOT be committed.
+
+**Rationale:** a shared language and self-explanatory code let any engineer read,
+review, and maintain Courier without hidden context. Why-comments preserve
+provider quirks the code cannot express, whereas narrative comments and dead
+code drift out of sync and mislead readers.
+
+### XVIII. Proportional Design
+
+- Every change MUST use the simplest design that satisfies the current spec
+  within Courier's established architecture (one package per channel in
+  `handlers/<channel>/`, persistence behind the `Backend` interface in
+  `backends/rapidpro/`).
+- Abstractions, indirection layers, extension points, `Backend` interface methods,
+  or `COURIER_*` flags MUST NOT be introduced for hypothetical future needs when
+  only a single concrete use case exists.
+- Every encoded decision — a business rule, a shared default, a configuration
+  value — MUST have a single source of truth in the repository (e.g. defaults in
+  `config.go`); incidental duplication between channel handlers MAY remain local
+  when extracting it would couple unrelated providers.
+- Root causes MUST be fixed rather than masked with workarounds, and redundant
+  checks SHOULD NOT repeat invariants already enforced by types, the schema, or
+  an upstream boundary.
+
+**Rationale:** speculative abstractions and pass-through wrappers add cognitive
+and maintenance cost without solving a real problem, and in a fork they also
+widen the surface that conflicts with upstream. A single source of truth for
+each decision prevents behavioural and environment drift.
+
+### XIX. Verification Integrity
+
+- Tests and automated checks MUST verify real behaviour and MUST fail when the
+  behaviour, contract, or guard they cover regresses. A test MUST NOT mock, stub,
+  or bypass the subject, signature check, filter, or boundary it claims to prove.
+- The per-change suite (`go test -p=1 ./...` in CI) MUST be deterministic and
+  hermetic: channel providers and Weni services MUST be stubbed with `httptest`
+  servers and `handlers/testdata` fixtures, never called live. The Postgres,
+  Redis, and RabbitMQ service containers started by CI are part of the test
+  harness and MAY be used; shared or production infrastructure MUST NOT be.
+- Suites that intentionally exercise real external dependencies MAY exist only
+  when labeled as such, run in a separate stage, and never target production
+  resources.
+- Failing checks, lint rules, vet findings, or coverage gates (`codecov.yml`) MUST
+  NOT be silenced or skipped without an explicit justification.
+
+**Rationale:** a green suite that mocks away the mechanism under test or
+disables gates creates false confidence. Hermetic boundaries keep the suite fast,
+reproducible, and independent of provider outages, while dedicated integration
+stages can still prove real wiring.
+
+### XX. Explicit, Scoped Authorization
+
+- Every route MUST declare an explicit check proving the caller may perform that
+  action on that resource; identity alone MUST NOT be treated as authorization.
+  Access MUST be denied by default: a route with no check, or whose credential is
+  unset in configuration, MUST reject requests rather than stay open.
+- Channel routes MUST resolve the channel by type and UUID and MUST reject
+  unknown or inactive channels before any side effect. Courier has no
+  authenticated users on webhook routes, so each handler's authenticity check
+  (Principle IX) is its dedicated permission, and a spec adding a route MUST
+  record which check guards it.
+- Internal routes (`/status`, `/debug/pprof/`, `/c/metrics`, and any
+  Weni-specific API) MUST be protected by a dedicated credential compared in
+  constant time, or by a recorded network-level restriction.
+- Routes MUST expose only the HTTP methods their contract requires
+  (`AddHandlerRoute` registers one method per action); unintended verbs MUST stay
+  closed.
+- Every read, write, and related-record lookup on scoped data MUST be filtered by
+  the owning channel/org in the data access layer (`backends/rapidpro/`); an
+  omitted filter MUST NOT widen a query across orgs. Server-owned fields (org,
+  channel, contact ownership, status) MUST NOT be writable from webhook payloads.
+- Background workers and queue consumers (sender, `batch` committers, RabbitMQ
+  consumers) MUST re-verify channel state and scope rather than trusting message
+  payloads blindly.
+- The Django REST Framework prohibitions of the backend base (`IsAuthenticated`,
+  `AllowAny`, implicit `DEFAULT_PERMISSION_CLASSES`) do not apply: Courier has no
+  DRF. Their intent is enforced by the deny-by-default rule above.
+
+**Rationale:** Courier writes into every org's message history, so a single open
+route or an unscoped query exposes or corrupts data across tenants. Deny-by-default,
+per-route checks, data-layer scope predicates, and worker re-verification keep
+tenant isolation holding at every entry point, not only at the router.
+
+### XXI. Backward-Compatible Data Evolution
+
+- Courier does not own the Postgres schema: tables are migrated by Weni Flows
+  (RapidPro). `backends/rapidpro/schema.sql` is a test fixture that MUST mirror
+  the owning schema and MUST NOT be treated as a production migration.
+- A schema change Courier depends on MUST be deployed by the owning repository
+  before Courier code that requires it is released, and the engineering spec
+  MUST state that ordering.
+- Courier code MUST remain compatible with the schema of the currently deployed
+  Flows version, so either service can be rolled back without data loss or
+  downtime. The same applies to Redis key formats and queue payloads shared with
+  Mailroom (Principle IV).
+- Destructive changes — dropping, renaming, or tightening a column, key, or
+  payload field still read or written by live instances — MUST follow an
+  expand-and-contract sequence across separate deployments unless downtime is
+  explicitly approved in the engineering spec.
+
+**Rationale:** Courier, Mailroom, and Flows share storage but deploy
+independently, so schema and code never switch atomically. Keeping every step
+compatible with the running versions ensures a bad release can be reverted
+immediately without breaking message traffic.
+
 ## Technology Stack & Constraints
 
 - **Language/runtime:** Go 1.24 (`go.mod`, toolchain `go1.24.x`); module path
   `github.com/nyaruka/courier` is kept for upstream compatibility.
 - **HTTP:** `go-chi/chi` router; channel handlers live in `handlers/<channel>/`
   and register through `handlers/base.go`.
-- **Persistence/queues:** Postgres via `sqlx` (`backends/rapidpro/`, schema in
-  `backends/rapidpro/schema.sql`), Redis/Valkey via `redigo`, RabbitMQ, S3 for
+- **Persistence/queues:** Postgres via `sqlx` (`backends/rapidpro/`, test schema
+  in `backends/rapidpro/schema.sql`), Redis/Valkey via `redigo`, RabbitMQ, S3 for
   attachments.
 - **Observability:** `logrus` structured logging, Sentry via `logrus_sentry`,
-  channel logs persisted per request, Librato metrics.
+  channel logs persisted per request, Librato metrics, Prometheus at
+  `/c/metrics`.
 - **Configuration:** `COURIER_*` environment variables (via `ezconf`); no
   secrets in `courier.toml` or committed scripts.
 - **Upstream:** `nyaruka/courier` is tracked as `upstream`; Weni-specific
@@ -341,10 +523,13 @@ upstream merges harder.
 ## Development Workflow & Quality Gates
 
 - CI (`.github/workflows/ci.yml`) MUST pass: `go test -p=1 ./...` against
-  Postgres 12 and 13, Redis, and RabbitMQ. Tests MUST NOT depend on network
-  access to real providers; use `httptest` servers and `handlers/testdata`.
+  Postgres 12 and 13, Redis, and RabbitMQ service containers (the hermetic
+  harness of Principle XIX). Tests MUST NOT depend on network access to real
+  providers; use `httptest` servers and `handlers/testdata`.
 - Pull requests MUST state the engineering spec they implement, whether derived
-  from a product spec or originated in engineering (Principle V), and MUST include flow tests for new or changed handlers (Principle XIV).
+  from a product spec or originated in engineering (Principle V), and MUST
+  include flow tests, including refusal paths, for new or changed handlers
+  (Principle XIV).
 - Releases are cut by tagging `X.Y.Z` on `main` after updating
   `WENI-CHANGELOG.md` (Principle VIII); pre-release tags use a `-<suffix>`.
 - Plans generated with `/speckit.plan` MUST include a Constitution Check against
@@ -365,6 +550,7 @@ upstream merges harder.
   PATCH for clarifications and wording.
 - Compliance: every PR review MUST verify adherence; `/speckit.analyze` MUST
   treat any conflict with a `MUST` as CRITICAL. Exceptions MUST be documented in
-  this file with rationale (as with the spool exception) — never granted ad hoc.
+  this file with rationale (as with the spool and unsigned-provider exceptions)
+  — never granted ad hoc.
 
-**Version**: 2.0.0 | **Ratified**: 2026-10-01 | **Last Amended**: 2026-10-27
+**Version**: 2.1.0 | **Ratified**: 2026-10-01 | **Last Amended**: 2026-12-01

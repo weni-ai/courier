@@ -415,10 +415,22 @@ func (mb *MockBackend) NewMsgStatusForExternalID(channel Channel, externalID str
 	}
 }
 
-// WriteMsgStatus writes the status update to our queue
+// WriteMsgStatus writes the status update to our queue.
+// When a test has seeded the outbound row with AddMsgByExternalID, the stored
+// metadata is copied onto the status, matching the RETURNING clause of the
+// real status update. The handler itself does not set that metadata.
 func (mb *MockBackend) WriteMsgStatus(ctx context.Context, status MsgStatus) error {
 	mb.mutex.Lock()
 	defer mb.mutex.Unlock()
+
+	if status.Metadata() == nil && status.ExternalID() != "" {
+		key := fmt.Sprintf("%s|%s", status.ChannelUUID(), status.ExternalID())
+		if msg, ok := mb.msgsByExternalID[key]; ok && msg != nil && len(msg.Metadata()) > 0 {
+			copied := make(json.RawMessage, len(msg.Metadata()))
+			copy(copied, msg.Metadata())
+			status.SetMetadata(copied)
+		}
+	}
 
 	mb.msgStatuses = append(mb.msgStatuses, status)
 	return nil

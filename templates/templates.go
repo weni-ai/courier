@@ -37,6 +37,12 @@ type TemplateMessage struct {
 	Status                 string            `json:"status,omitempty"`
 	TemplateType           string            `json:"template_type,omitempty"`
 	BroadcastID            int64             `json:"broadcast_id,omitempty"`
+	Metadata               *FailureMetadata  `json:"metadata,omitempty"`
+}
+
+// FailureMetadata is the optional object sent when a failed status has a short reason.
+type FailureMetadata struct {
+	FailureReason string `json:"failure_reason,omitempty"`
 }
 
 // NewTemplateMessage cria uma nova mensagem de template

@@ -315,6 +315,9 @@ func (w *Sender) sendMessage(msg Msg) {
 		status = backend.NewMsgStatusForID(msg.Channel(), msg.ID(), MsgFailed)
 		status.AddLog(NewChannelLogFromError("Message Loop", msg.Channel(), msg.ID(), 0, fmt.Errorf("message loop detected, failing message without send")))
 		log.Error("message loop detected, failing message")
+		if isTemplate, metadata := isTemplateMessage(msg); isTemplate {
+			publishTemplateSend(w.foreman.server.Templates(), msg, status, metadata)
+		}
 	} else {
 
 		nsendCTX, ncancel := context.WithTimeout(context.Background(), time.Second*35)
@@ -353,37 +356,8 @@ func (w *Sender) sendMessage(msg Msg) {
 
 		publishOutgoingMsgEvents(w.foreman.server.Billing(), msg, status, sentOk, isMultiAgents, isTemplateMessage, metadata)
 
-		if w.foreman.server.Templates() != nil && isTemplateMessage {
-			templatingData := metadata.Templating
-			templateName := templatingData.Template.Name
-			templateUUID := templatingData.Template.UUID
-			templateLanguage := templatingData.Language
-			templateNamespace := templatingData.Namespace
-
-			var templateVariables []string
-			if templatingData.Variables != nil {
-				templateVariables = templatingData.Variables
-			}
-
-			templateMsg := templates.NewTemplateMessage(
-				string(msg.URN().Identity()),
-				"",
-				msg.Channel().UUID().String(),
-				status.ExternalID(),
-				time.Now().Format(time.RFC3339),
-				"O",
-				msg.Channel().ChannelType().String(),
-				msg.Text(),
-				templateName,
-				templateUUID,
-				templateLanguage,
-				templateNamespace,
-				templateVariables,
-				msg.BroadcastID(),
-			)
-			templateMsg.TemplateNamedVariables = templatingData.NamedVariables
-			templateMsg.ParameterFormat = templatingData.ParameterFormat
-			w.foreman.server.Templates().SendAsync(templateMsg, templates.RoutingKeySend, nil, nil)
+		if isTemplateMessage {
+			publishTemplateSend(w.foreman.server.Templates(), msg, status, metadata)
 		}
 
 		if sentOk {
@@ -466,6 +440,52 @@ func publishOutgoingMsgEvents(
 	if !isMultiAgents {
 		client.SendAsync(billingMsg, billing.RoutingKeyCreate, nil, nil)
 	}
+}
+
+// publishTemplateSend publishes template-send. A MsgFailed payload carries status F
+// and metadata.failure_reason when a channel-log error exists. Other results keep
+// an empty status and no metadata.
+func publishTemplateSend(client templates.Client, msg Msg, status MsgStatus, metadata *templates.TemplateMetadata) {
+	if client == nil || status == nil || metadata == nil || metadata.Templating == nil {
+		return
+	}
+
+	templatingData := metadata.Templating
+	var templateVariables []string
+	if templatingData.Variables != nil {
+		templateVariables = templatingData.Variables
+	}
+
+	templateMsg := templates.NewTemplateMessage(
+		string(msg.URN().Identity()),
+		"",
+		msg.Channel().UUID().String(),
+		status.ExternalID(),
+		time.Now().Format(time.RFC3339),
+		"O",
+		msg.Channel().ChannelType().String(),
+		msg.Text(),
+		templatingData.Template.Name,
+		templatingData.Template.UUID,
+		templatingData.Language,
+		templatingData.Namespace,
+		templateVariables,
+		msg.BroadcastID(),
+	)
+	templateMsg.TemplateNamedVariables = templatingData.NamedVariables
+	templateMsg.ParameterFormat = templatingData.ParameterFormat
+	if status.Status() == MsgFailed {
+		templateMsg.Status = string(MsgFailed)
+		if reason := failureReasonFromChannelLogs(status.Logs()); reason != "" {
+			templateMsg.Metadata = &templates.FailureMetadata{FailureReason: reason}
+		}
+		msgUUID := ""
+		if msg.UUID() != NilMsgUUID {
+			msgUUID = msg.UUID().String()
+		}
+		LogFailedStatusPublished(msg.Channel().UUID().String(), templateMsg.MessageID, msgUUID, "templates", templates.RoutingKeySend, templateMsg.Metadata != nil)
+	}
+	client.SendAsync(templateMsg, templates.RoutingKeySend, nil, nil)
 }
 
 // isTemplateMessage checks if a message contains valid template metadata

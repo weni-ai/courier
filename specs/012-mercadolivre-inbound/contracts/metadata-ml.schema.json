@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/weni-ai/courier/specs/012-mercadolivre-inbound/contracts/metadata-ml.schema.json",
+  "title": "msgs_msg.metadata.ml",
+  "description": "Written by Courier on every inbound message of channel type ML, under the top-level metadata key \"ml\". Read by Mailroom (MR-01, MR-02, MR-05). Every property is always present; null when not applicable, order_ids is [] for pre-sale. Version 1: additive changes only.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "kind",
+    "message_id",
+    "pack_id",
+    "order_ids",
+    "buyer_id",
+    "nickname",
+    "seller_id",
+    "site_id",
+    "conversation_status",
+    "conversation_substatus",
+    "item_id",
+    "question_id"
+  ],
+  "properties": {
+    "kind": { "enum": ["post_sale", "pre_sale"] },
+    "message_id": {
+      "description": "ML post-sale message ID (also the msgs_msg.external_id). Null for pre_sale.",
+      "type": ["string", "null"],
+      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+    },
+    "pack_id": {
+      "description": "Pack ID; the order ID when ML returns no pack. Null for pre_sale.",
+      "type": ["string", "null"],
+      "pattern": "^[0-9]{1,20}$"
+    },
+    "order_ids": {
+      "description": "Every order of the pack, in API order. Empty for pre_sale.",
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[0-9]{1,20}$" }
+    },
+    "buyer_id": {
+      "description": "Buyer user ID; also the URN path mercadolivre:{buyer_id}.",
+      "type": "string",
+      "pattern": "^[0-9]{1,20}$"
+    },
+    "nickname": { "type": ["string", "null"] },
+    "seller_id": {
+      "description": "Seller user ID; equals the channel address.",
+      "type": "string",
+      "pattern": "^[0-9]{1,20}$"
+    },
+    "site_id": {
+      "description": "ML site, e.g. MLB. Post-sale: order context.site. Pre-sale: prefix of item_id.",
+      "type": ["string", "null"],
+      "pattern": "^[A-Z]{3}$"
+    },
+    "conversation_status": {
+      "description": "Only when present in a payload already fetched; no extra call.",
+      "type": ["string", "null"]
+    },
+    "conversation_substatus": { "type": ["string", "null"] },
+    "item_id": {
+      "description": "Listing ID. Null for post_sale.",
+      "type": ["string", "null"],
+      "pattern": "^[A-Z]{3}[0-9]+$"
+    },
+    "question_id": {
+      "description": "Question ID (also the msgs_msg.external_id). Null for post_sale.",
+      "type": ["string", "null"],
+      "pattern": "^[0-9]{1,20}$"
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "kind": { "const": "post_sale" } } },
+      "then": {
+        "properties": {
+          "message_id": { "type": "string" },
+          "pack_id": { "type": "string" },
+          "order_ids": { "minItems": 1 },
+          "item_id": { "type": "null" },
+          "question_id": { "type": "null" }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "pre_sale" } } },
+      "then": {
+        "properties": {
+          "message_id": { "type": "null" },
+          "pack_id": { "type": "null" },
+          "order_ids": { "maxItems": 0 },
+          "conversation_status": { "type": "null" },
+          "conversation_substatus": { "type": "null" },
+          "item_id": { "type": "string" },
+          "question_id": { "type": "string" }
+        }
+      }
+    }
+  ],
+  "examples": [
+    {
+      "kind": "post_sale",
+      "message_id": "0d5ed2a6c8d14d9f9eb7c35a1f3f1a2b",
+      "pack_id": "2000000000000001",
+      "order_ids": ["2000000000000001"],
+      "buyer_id": "555666777",
+      "nickname": "COMPRADOR_TESTE",
+      "seller_id": "123456789",
+      "site_id": "MLB",
+      "conversation_status": null,
+      "conversation_substatus": null,
+      "item_id": null,
+      "question_id": null
+    },
+    {
+      "kind": "pre_sale",
+      "message_id": null,
+      "pack_id": null,
+      "order_ids": [],
+      "buyer_id": "555666777",
+      "nickname": null,
+      "seller_id": "123456789",
+      "site_id": "MLB",
+      "conversation_status": null,
+      "conversation_substatus": null,
+      "item_id": "MLB1234567890",
+      "question_id": "13000000000"
+    }
+  ]
+}

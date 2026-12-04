@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/ioutil"
 	"log"
@@ -966,6 +967,87 @@ func (ts *BackendTestSuite) TestStatusMetadataReturning() {
 	statusByID := ts.b.NewMsgStatusForID(channel, courier.NewMsgID(10000), courier.MsgRead)
 	ts.NoError(ts.b.WriteMsgStatus(ctx, statusByID))
 	ts.Nil(statusByID.Metadata())
+}
+
+func (ts *BackendTestSuite) TestChannelByAddressWaiters() {
+	ts.Run("uncached release", func() {
+		address := courier.ChannelAddress("999000111")
+		clearLocalChannelByAddress(address)
+		lockLoadChannelByAddress(address)
+
+		const waiters = 5
+		errs := make(chan error, waiters)
+		for i := 0; i < waiters; i++ {
+			go func() {
+				_, err := getChannelByAddress(context.Background(), ts.b.db, courier.ChannelType("ML"), address)
+				errs <- err
+			}()
+		}
+
+		time.Sleep(300 * time.Millisecond)
+		unlockLoadChannelByAddress(address)
+
+		deadline := time.After(2 * time.Second)
+		for i := 0; i < waiters; i++ {
+			select {
+			case err := <-errs:
+				ts.True(errors.Is(err, courier.ErrChannelNotFound), "expected ErrChannelNotFound, got %v", err)
+				ts.EqualError(err, "unable to find channel with type: ML and address: 999000111")
+			case <-deadline:
+				ts.FailNow("waiter did not return after the load ended without caching a channel")
+			}
+		}
+	})
+
+	ts.Run("cancelled context", func() {
+		address := courier.ChannelAddress("999000222")
+		clearLocalChannelByAddress(address)
+		lockLoadChannelByAddress(address)
+		defer unlockLoadChannelByAddress(address)
+
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		defer cancel()
+
+		done := make(chan error, 1)
+		go func() {
+			_, err := getChannelByAddress(ctx, ts.b.db, courier.ChannelType("ML"), address)
+			done <- err
+		}()
+
+		select {
+		case err := <-done:
+			ts.True(errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled), "expected a context error, got %v", err)
+		case <-time.After(time.Second):
+			ts.FailNow("waiter ignored the cancelled context")
+		}
+	})
+
+	ts.Run("cached by the loader", func() {
+		address := courier.ChannelAddress("courierbot")
+		clearLocalChannelByAddress(address)
+		lockLoadChannelByAddress(address)
+
+		done := make(chan *DBChannel, 1)
+		go func() {
+			channel, err := getChannelByAddress(context.Background(), ts.b.db, courier.ChannelType("TG"), address)
+			ts.NoError(err)
+			done <- channel
+		}()
+
+		time.Sleep(300 * time.Millisecond)
+		loaded, err := loadChannelByAddressFromDB(context.Background(), ts.b.db, courier.ChannelType("TG"), address)
+		ts.Require().NoError(err)
+		cacheChannelByAddress(loaded)
+		unlockLoadChannelByAddress(address)
+
+		select {
+		case channel := <-done:
+			ts.Require().NotNil(channel)
+			ts.Equal("dbc126ed-66bc-4e28-b67b-81dc3327c98a", channel.UUID().String())
+		case <-time.After(2 * time.Second):
+			ts.FailNow("waiter did not return the cached channel")
+		}
+	})
 }
 
 // TestLookupMsgByExternalIDWithJSONBMetadata reproduces the production scenario

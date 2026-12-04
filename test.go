@@ -40,6 +40,7 @@ type MockBackend struct {
 	queueMsgs         []Msg
 	errorOnQueue      bool
 	errorOnWAHandover bool
+	msgLoop           bool
 	backendCalls      []string
 
 	// pendingWAHandovers mirrors unconsumed wa_conversation_handover rows with non-empty context,
@@ -295,7 +296,17 @@ func (mb *MockBackend) ClearMsgSent(ctx context.Context, id MsgID) error {
 
 // IsMsgLoop returns whether the passed in msg is a loop
 func (mb *MockBackend) IsMsgLoop(ctx context.Context, msg Msg) (bool, error) {
-	return false, nil
+	mb.mutex.RLock()
+	defer mb.mutex.RUnlock()
+
+	return mb.msgLoop, nil
+}
+
+// SetMsgLoop makes IsMsgLoop report every msg as a loop (or not).
+func (mb *MockBackend) SetMsgLoop(loop bool) {
+	mb.mutex.Lock()
+	defer mb.mutex.Unlock()
+	mb.msgLoop = loop
 }
 
 // MarkOutgoingMsgComplete marks the passed msg as having been dealt with

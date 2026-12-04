@@ -1113,11 +1113,7 @@ func (m *mockMsg) WithAttachments(attachments []string) Msg {
 func (m *mockMsg) Status() MsgStatusValue { return "" }
 
 func (m *mockMsg) Header() string {
-	if m.metadata == nil {
-		return ""
-	}
-	header, _, _, _ := jsonparser.Get(m.metadata, "header")
-	return string(header)
+	return MetadataString(m.metadata, "header")
 }
 
 func (m *mockMsg) IGCommentID() string {
@@ -1145,19 +1141,11 @@ func (m *mockMsg) IGTag() string {
 }
 
 func (m *mockMsg) Body() string {
-	if m.metadata == nil {
-		return ""
-	}
-	body, _, _, _ := jsonparser.Get(m.metadata, "body")
-	return string(body)
+	return MetadataString(m.metadata, "body")
 }
 
 func (m *mockMsg) Footer() string {
-	if m.metadata == nil {
-		return ""
-	}
-	footer, _, _, _ := jsonparser.Get(m.metadata, "footer")
-	return string(footer)
+	return MetadataString(m.metadata, "footer")
 }
 
 func (m *mockMsg) Products() []map[string]interface{} {
@@ -1179,11 +1167,7 @@ func (m *mockMsg) Products() []map[string]interface{} {
 }
 
 func (m *mockMsg) Action() string {
-	if m.metadata == nil {
-		return ""
-	}
-	action, _, _, _ := jsonparser.Get(m.metadata, "action")
-	return string(action)
+	return MetadataString(m.metadata, "action")
 }
 
 func (m *mockMsg) SendCatalog() bool {
@@ -1254,11 +1238,7 @@ func (m *mockMsg) HeaderType() string {
 }
 
 func (m *mockMsg) HeaderText() string {
-	if m.metadata == nil {
-		return ""
-	}
-	byteValue, _, _, _ := jsonparser.Get(m.metadata, "header_text")
-	return string(byteValue)
+	return MetadataString(m.metadata, "header_text")
 }
 
 func (m *mockMsg) InteractionType() string {

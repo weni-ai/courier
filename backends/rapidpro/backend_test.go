@@ -1093,6 +1093,15 @@ func (ts *BackendTestSuite) TestLookupMsgByExternalIDWithJSONBMetadata() {
 	ts.JSONEq(expectedMetadata, string(msg.Metadata()), "metadata should round-trip unchanged from jsonb column")
 }
 
+func (ts *BackendTestSuite) TestLookupMsgByExternalIDNotFound() {
+	ctx := context.Background()
+	channel := ts.getChannel("KN", "dbc126ed-66bc-4e28-b67b-81dc3327c95d")
+
+	msg, err := ts.b.LookupMsgByExternalID(ctx, channel, "no-such-external-id")
+	ts.True(errors.Is(err, courier.ErrMsgNotFound), "expected ErrMsgNotFound, got %v", err)
+	ts.Nil(msg)
+}
+
 func (ts *BackendTestSuite) TestLookupContactURNByExternalID() {
 	ctx := context.Background()
 	channel := ts.getChannel("KN", "dbc126ed-66bc-4e28-b67b-81dc3327c95d")

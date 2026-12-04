@@ -40,6 +40,7 @@ type MockBackend struct {
 	queueMsgs         []Msg
 	errorOnQueue      bool
 	errorOnWAHandover bool
+	msgLoop           bool
 	backendCalls      []string
 
 	// pendingWAHandovers mirrors unconsumed wa_conversation_handover rows with non-empty context,
@@ -295,7 +296,17 @@ func (mb *MockBackend) ClearMsgSent(ctx context.Context, id MsgID) error {
 
 // IsMsgLoop returns whether the passed in msg is a loop
 func (mb *MockBackend) IsMsgLoop(ctx context.Context, msg Msg) (bool, error) {
-	return false, nil
+	mb.mutex.RLock()
+	defer mb.mutex.RUnlock()
+
+	return mb.msgLoop, nil
+}
+
+// SetMsgLoop makes IsMsgLoop report every msg as a loop (or not).
+func (mb *MockBackend) SetMsgLoop(loop bool) {
+	mb.mutex.Lock()
+	defer mb.mutex.Unlock()
+	mb.msgLoop = loop
 }
 
 // MarkOutgoingMsgComplete marks the passed msg as having been dealt with
@@ -399,10 +410,22 @@ func (mb *MockBackend) NewMsgStatusForExternalID(channel Channel, externalID str
 	}
 }
 
-// WriteMsgStatus writes the status update to our queue
+// WriteMsgStatus writes the status update to our queue.
+// When a test has seeded the outbound row with AddMsgByExternalID, the stored
+// metadata is copied onto the status, matching the RETURNING clause of the
+// real status update. The handler itself does not set that metadata.
 func (mb *MockBackend) WriteMsgStatus(ctx context.Context, status MsgStatus) error {
 	mb.mutex.Lock()
 	defer mb.mutex.Unlock()
+
+	if status.Metadata() == nil && status.ExternalID() != "" {
+		key := fmt.Sprintf("%s|%s", status.ChannelUUID(), status.ExternalID())
+		if msg, ok := mb.msgsByExternalID[key]; ok && msg != nil && len(msg.Metadata()) > 0 {
+			copied := make(json.RawMessage, len(msg.Metadata()))
+			copy(copied, msg.Metadata())
+			status.SetMetadata(copied)
+		}
+	}
 
 	mb.msgStatuses = append(mb.msgStatuses, status)
 	return nil

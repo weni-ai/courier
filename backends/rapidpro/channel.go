@@ -198,6 +198,18 @@ func unlockLoadChannel(channelUUID courier.ChannelUUID) {
 	delete(channelLoadLock, channelUUID)
 }
 
+// channelAddressNotFoundError keeps the historical message while letting callers match courier.ErrChannelNotFound
+type channelAddressNotFoundError struct {
+	channelType courier.ChannelType
+	address     courier.ChannelAddress
+}
+
+func (e *channelAddressNotFoundError) Error() string {
+	return fmt.Sprintf("unable to find channel with type: %s and address: %s", e.channelType.String(), e.address.String())
+}
+
+func (e *channelAddressNotFoundError) Unwrap() error { return courier.ErrChannelNotFound }
+
 // getChannelByAddress will look up the channel with the passed in address and channel type.
 // It will return an error if the channel does not exist or is not active.
 func getChannelByAddress(ctx context.Context, db *sqlx.DB, channelType courier.ChannelType, address courier.ChannelAddress) (*DBChannel, error) {
@@ -212,10 +224,16 @@ func getChannelByAddress(ctx context.Context, db *sqlx.DB, channelType courier.C
 	// check if channel any thread alread has a call loadChannelByAddressFromDB
 	lockLoad, _ := getChannelLoadByAddressLock(address)
 	if lockLoad != nil {
-		//already loading channel by address from db? so every 200ms try to get from cache until it get cached from first load or after lock expire
+		//already loading channel by address from db? so every 200ms try to get from cache until it get cached from first load, the load ends without caching or ctx is done
 		ticker := time.NewTicker(time.Millisecond * 200)
+		defer ticker.Stop()
+	wait:
 		for {
-			<-ticker.C
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-ticker.C:
+			}
 			cachedChannel, err := getCachedChannelByAddress(channelType, address)
 			if cachedChannel != nil {
 				if err != nil { // found and is expired? clear from cache
@@ -223,6 +241,10 @@ func getChannelByAddress(ctx context.Context, db *sqlx.DB, channelType courier.C
 				}
 				// already loaded and cached, return it
 				return cachedChannel, err
+			}
+			// the concurrent load ended without caching a channel, so load it ourselves
+			if stillLoading, _ := getChannelLoadByAddressLock(address); stillLoading == nil {
+				break wait
 			}
 		}
 	}
@@ -238,7 +260,7 @@ func getChannelByAddress(ctx context.Context, db *sqlx.DB, channelType courier.C
 	// if it wasn't found in the DB, clear our cache and return that it wasn't found
 	if dbErr == courier.ErrChannelNotFound {
 		clearLocalChannelByAddress(address)
-		return cachedChannel, fmt.Errorf("unable to find channel with type: %s and address: %s", channelType.String(), address.String())
+		return cachedChannel, &channelAddressNotFoundError{channelType: channelType, address: address}
 	}
 
 	// if we had some other db error, return it if our cached channel was only just expired

@@ -1,3 +1,7 @@
+1.84.0
+----------
+ * feat: implement failure reason handling for template messages
+
 1.83.0
 ----------
  * feat: add opt-in OAuth2 access token refresh for E2 channels (token_refresh_enabled)

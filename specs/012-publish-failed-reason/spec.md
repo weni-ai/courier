@@ -2,7 +2,7 @@
 
 **Repository**: courier (weni-ai/courier) — backend
 
-**Feature Branch**: `[010-publish-failed-reason]`
+**Feature Branch**: `[012-publish-failed-reason]`
 
 **Created**: 2026-12-02
 

@@ -44,6 +44,8 @@ type Config struct {
 	WhatsappCloudWebhooksUrlFlows   string `help:"the url where WhatsApp Cloud flow_message webhooks will be sent to Flows"`
 	WhatsappCloudWebhooksTokenFlows string `help:"the token for sending WhatsApp Cloud flow_message webhooks that will be sent to Flows"`
 
+	MercadolivreAppID string `help:"the Mercado Livre application ID that notifications must carry; empty keeps /c/ml/receive closed"`
+
 	// IncludeChannels is the list of channels to enable, empty means include all
 	IncludeChannels []string
 

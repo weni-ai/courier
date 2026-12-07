@@ -188,7 +188,7 @@ Only these paths may change:
 - [X] T011 In `server.go`, rename `handleBilling(s *server, msg Msg)` to the exported `HandleReceivedMsgBilling(s Server, msg Msg) error` with the same body (it only uses `s.Billing()`), add a doc comment, and make `channelHandleWrapper` call it. Makes T010 pass; `TestServer` stays green.
   Commit: `refactor: export received message billing`
 
-- [ ] T012 [P] Add `MercadolivreAppID string` with `help:"the Mercado Livre application ID that notifications must carry; empty keeps /c/ml/receive closed"` and no default to `config.go`. Set `config.MercadolivreAppID = "2069392825111111"` in `handlers.NewTestServer` (`handlers/test.go`), next to the Facebook and WhatsApp secrets.
+- [X] T012 [P] Add `MercadolivreAppID string` with `help:"the Mercado Livre application ID that notifications must carry; empty keeps /c/ml/receive closed"` and no default to `config.go`. Set `config.MercadolivreAppID = "2069392825111111"` in `handlers.NewTestServer` (`handlers/test.go`), next to the Facebook and WhatsApp secrets.
   Commit: `feat: add Mercado Livre app ID config`
 
 - [ ] T013 Run `go test -p=1 ./... -count=1` and `go vet ./backends/rapidpro/ .`; both green. Open PR 1 naming [spec.md](./spec.md) and listing T004 to T012.

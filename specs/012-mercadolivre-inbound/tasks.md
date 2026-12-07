@@ -416,7 +416,7 @@ Only these paths may change:
   The topic step dispatches to `processPostSale` and `processPreSale`, which return `retry` with reason `not_implemented` until T037 and T046 replace them, so that the package compiles. Makes T030 pass.
   Commit: `feat: add ML worker pipeline core`
 
-- [ ] T032 [P] [WK] Add `TestWorkerLoop` to `handlers/mercadolivre/worker_test.go`. A handler with `startWorkers` true on a test server whose `StopChan()` is closed after one item: `workerLoop` processes the queued item, exits within 2 s after the stop signal, and `WaitGroup().Wait()` returns. The pending gauge updater runs in only one loop (index 0).
+- [X] T032 [P] [WK] Add `TestWorkerLoop` to `handlers/mercadolivre/worker_test.go`. A handler with `startWorkers` true on a test server whose `StopChan()` is closed after one item: `workerLoop` processes the queued item, exits within 2 s after the stop signal, and `WaitGroup().Wait()` returns. The pending gauge updater runs in only one loop (index 0).
   Commit: `test: cover ML worker loop shutdown`
 
 - [ ] T033 [WK] Implement `startWorkers` and `workerLoop` in `handlers/mercadolivre/worker.go`:

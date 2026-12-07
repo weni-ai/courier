@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -347,6 +348,43 @@ func TestWorkerPanic(t *testing.T) {
 	assert.NotPanics(t, func() { assert.True(t, w.process(now)) })
 	w.assertOutcome(id, outcomeRetry, reasonPanic, logrus.WarnLevel)
 	w.assertRescheduled(id, 1, now)
+}
+
+func TestWorkerLoop(t *testing.T) {
+	w := newWorkerHarness(t, newMLChannel(nil), nil)
+	id := w.post(fixture(t, notificationMessagesFile))
+
+	var gaugeCalls int32
+	defer func(previous func(float64)) { setPendingGauge = previous }(setPendingGauge)
+	setPendingGauge = func(float64) { atomic.AddInt32(&gaugeCalls, 1) }
+
+	wg := w.server.WaitGroup()
+	wg.Add(2)
+	go w.h.workerLoop(0)
+	go w.h.workerLoop(1)
+
+	require.Eventually(t, func() bool {
+		for _, entry := range w.logs.Entries() {
+			if entry.Data["item_id"] == id && entry.Data["outcome"] != nil {
+				return true
+			}
+		}
+		return false
+	}, 3*time.Second, 20*time.Millisecond, "the loop did not process the queued item")
+
+	close(w.server.StopChan())
+	stopped := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+	case <-time.After(2 * time.Second):
+		require.FailNow(t, "worker loops did not exit after the stop signal")
+	}
+
+	assert.Equal(t, int32(1), atomic.LoadInt32(&gaugeCalls), "only loop 0 samples the pending gauge")
 }
 
 func TestWorkerLogsNoPII(t *testing.T) {

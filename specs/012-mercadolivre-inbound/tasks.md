@@ -442,7 +442,7 @@ Only these paths may change:
 
 **Independent test**: `go test -p=1 ./handlers/mercadolivre/ -run 'TestPostSale|TestParseMLMessage|TestWorkerRetries|TestWorkerLeaseExpiry|TestWorkerConfirmFailure' -count=1`. It needs the gocommon scheme (T049).
 
-- [ ] T035 [P] [PS] Create `handlers/mercadolivre/postsale_test.go` with `TestParseMLMessage` (both shapes, research R2):
+- [X] T035 [P] [PS] Create `handlers/mercadolivre/postsale_test.go` with `TestParseMLMessage` (both shapes, research R2):
   - current shape: ID, text string, `message_date.received`, `message_moderation.status`, `message_resources`, `site_id`, `message_attachments`;
   - legacy shape: `message_id`, `text.plain`, `date_received`, `moderation.status`, `resource`/`resource_id`;
   - `messages[]` holding another ID → "not in response";

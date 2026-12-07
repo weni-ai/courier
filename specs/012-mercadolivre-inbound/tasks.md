@@ -252,7 +252,7 @@ Only these paths may change:
   Rules are quoted from [data-model.md](./data-model.md#notification-webhook-body-untrusted): "`user_id` ... digits only, 1 to 20 characters", "`attempts` ... ≥ 1", "For `messages`: `^[A-Za-z0-9_-]{1,64}$`. For `questions`: `^/questions/([0-9]{1,20})$`".
   Commit: `test: cover ML notification parsing`
 
-- [ ] T017 Create `handlers/mercadolivre/notification.go` with the `notification` type, `parseNotification` (decoder with `UseNumber`, the IDs normalized to decimal strings) and `resourceID`, plus the topic, action and regex constants. Makes T016 pass.
+- [X] T017 Create `handlers/mercadolivre/notification.go` with the `notification` type, `parseNotification` (decoder with `UseNumber`, the IDs normalized to decimal strings) and `resourceID`, plus the topic, action and regex constants. Makes T016 pass.
   Commit: `feat: parse ML notifications`
 
 ---

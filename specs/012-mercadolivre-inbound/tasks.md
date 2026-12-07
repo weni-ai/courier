@@ -213,7 +213,7 @@ Only these paths may change:
   Add the blank import `_ "github.com/nyaruka/courier/handlers/mercadolivre"` to `cmd/courier/main.go` in alphabetical order.
   Commit: `feat: register Mercado Livre handler`
 
-- [ ] T015 [P] Create the fixtures under `handlers/mercadolivre/testdata/`, copied from the ML documentation examples and using the fake values above:
+- [X] T015 [P] Create the fixtures under `handlers/mercadolivre/testdata/`, copied from the ML documentation examples and using the fake values above:
 
   | File | Content |
   |------|---------|

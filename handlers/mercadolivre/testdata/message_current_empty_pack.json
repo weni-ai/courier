@@ -1,0 +1,49 @@
+{
+  "paging": {
+    "limit": 10,
+    "offset": 0,
+    "total": 1
+  },
+  "messages": [
+    {
+      "id": "0d5ed2a6c8d14d9f9eb7c35a1f3f1a2b",
+      "site_id": "MLB",
+      "client_id": 2069392825111111,
+      "from": {
+        "user_id": 3037675074
+      },
+      "to": {
+        "user_id": 123456789
+      },
+      "status": "available",
+      "subject": null,
+      "text": "Olá, quando meu pedido será enviado?",
+      "message_date": {
+        "received": "2026-12-04T13:44:32.000Z",
+        "available": "2026-12-04T13:44:32.000Z",
+        "notified": "2026-12-04T13:44:32.000Z",
+        "created": "2026-12-04T13:44:32.000Z",
+        "read": null
+      },
+      "message_moderation": {
+        "status": "clean",
+        "reason": null,
+        "source": "online",
+        "moderation_date": "2026-12-04T13:44:32.000Z"
+      },
+      "message_attachments": null,
+      "message_resources": [
+        {
+          "id": "",
+          "name": "packs"
+        },
+        {
+          "id": "2000000000000001",
+          "name": "orders"
+        }
+      ],
+      "message_resources_mandatory": [],
+      "conversation_first_message": true
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "message_id": "0d5ed2a6c8d14d9f9eb7c35a1f3f1a2b",
+  "date_received": "2026-12-04T13:44:32.000Z",
+  "date": "2026-12-04T13:44:32.000Z",
+  "date_available": "2026-12-04T13:44:32.000Z",
+  "date_notified": "2026-12-04T13:44:32.000Z",
+  "date_read": null,
+  "from": {
+    "user_id": "3037675074"
+  },
+  "to": [
+    {
+      "user_id": "123456789"
+    }
+  ],
+  "subject": "",
+  "text": {
+    "plain": "Olá, quando meu pedido será enviado?"
+  },
+  "attachments": [],
+  "site_id": "MLB",
+  "resource": "orders",
+  "resource_id": "2000000000000001",
+  "status": "available",
+  "moderation": {
+    "status": "clean",
+    "date_moderated": "2026-12-04T13:44:32.000Z",
+    "source": "online",
+    "reason": null
+  }
+}

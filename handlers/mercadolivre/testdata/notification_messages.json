@@ -1,0 +1,11 @@
+{
+  "_id": "f9f08571-1f65-4c46-9e0a-c0f43faac1ca",
+  "resource": "0d5ed2a6c8d14d9f9eb7c35a1f3f1a2b",
+  "user_id": 123456789,
+  "topic": "messages",
+  "actions": ["created"],
+  "application_id": 2069392825111111,
+  "attempts": 1,
+  "sent": "2026-12-04T13:44:33.006Z",
+  "received": "2026-12-04T13:44:32.984Z"
+}

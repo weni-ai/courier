@@ -1,0 +1,32 @@
+{
+  "id": 2000000000000001,
+  "status": "paid",
+  "date_created": "2026-12-01T09:00:00.000-04:00",
+  "pack_id": 2000000000000001,
+  "context": {
+    "channel": "marketplace",
+    "site": "MLB",
+    "flows": []
+  },
+  "buyer": {
+    "id": 555666777,
+    "nickname": "COMPRADOR_TESTE"
+  },
+  "seller": {
+    "id": 123456789,
+    "nickname": "VENDEDOR_TESTE"
+  },
+  "order_items": [
+    {
+      "item": {
+        "id": "MLB1234567890",
+        "title": "Item de teste"
+      },
+      "quantity": 1,
+      "unit_price": 100,
+      "currency_id": "BRL"
+    }
+  ],
+  "total_amount": 100,
+  "currency_id": "BRL"
+}

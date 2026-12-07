@@ -1,0 +1,78 @@
+{
+  "paging": {
+    "limit": 10,
+    "offset": 0,
+    "total": 1
+  },
+  "messages": [
+    {
+      "id": "0d5ed2a6c8d14d9f9eb7c35a1f3f1a2b",
+      "site_id": "MLB",
+      "client_id": 2069392825111111,
+      "from": {
+        "user_id": 3037675074
+      },
+      "to": {
+        "user_id": 123456789
+      },
+      "status": "available",
+      "subject": null,
+      "text": "Segue o comprovante",
+      "message_date": {
+        "received": "2026-12-04T13:44:32.000Z",
+        "available": "2026-12-04T13:44:32.000Z",
+        "notified": "2026-12-04T13:44:32.000Z",
+        "created": "2026-12-04T13:44:32.000Z",
+        "read": null
+      },
+      "message_moderation": {
+        "status": "clean",
+        "reason": null,
+        "source": "online",
+        "moderation_date": "2026-12-04T13:44:32.000Z"
+      },
+      "message_attachments": [
+        {
+          "filename": "471826944_ba20cdf4-26b4-4c21-a689-5eabe271ddb3.png",
+          "original_filename": "comprovante.png",
+          "type": "image/png",
+          "size": 32133,
+          "potential_security_threat": false,
+          "creation_date": "2026-12-04T13:44:31.000Z"
+        },
+        {
+          "filename": "471826944_6f2e9a01-77c1-4a8e-9e2b-0f5a3c1d2e4f.pdf",
+          "original_filename": "nota-fiscal.pdf",
+          "type": "application/pdf",
+          "size": 81244,
+          "potential_security_threat": false,
+          "creation_date": "2026-12-04T13:44:31.000Z"
+        },
+        {
+          "filename": "471826944_0c1d2e3f-4a5b-4c6d-8e9f-a0b1c2d3e4f5.exe",
+          "original_filename": "comprovante.exe",
+          "type": "application/octet-stream",
+          "size": 1024,
+          "potential_security_threat": true,
+          "creation_date": "2026-12-04T13:44:31.000Z"
+        },
+        {
+          "filename": "../x",
+          "original_filename": "x",
+          "type": "image/png",
+          "size": 10,
+          "potential_security_threat": false,
+          "creation_date": "2026-12-04T13:44:31.000Z"
+        }
+      ],
+      "message_resources": [
+        {
+          "id": "2000000000000001",
+          "name": "packs"
+        }
+      ],
+      "message_resources_mandatory": [],
+      "conversation_first_message": false
+    }
+  ]
+}

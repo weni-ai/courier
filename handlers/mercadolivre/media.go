@@ -64,11 +64,15 @@ func isAttachmentURL(raw string) bool {
 		return false
 	}
 
-	filename := strings.TrimPrefix(target.Path, attachmentPathPrefix)
-	if filename == "." || filename == ".." || !attachmentFilenameRegex.MatchString(filename) {
+	if !validAttachmentFilename(strings.TrimPrefix(target.Path, attachmentPathPrefix)) {
 		return false
 	}
 
 	query := target.Query()
 	return query.Get(queryTag) == tagPostSale && siteIDRegex.MatchString(query.Get(querySiteID))
+}
+
+// validAttachmentFilename accepts ML's system-generated attachment IDs, which can be put in a URL path as they are
+func validAttachmentFilename(filename string) bool {
+	return filename != "." && filename != ".." && attachmentFilenameRegex.MatchString(filename)
 }

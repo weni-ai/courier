@@ -526,7 +526,7 @@ Only these paths may change:
 - [X] T042 [P] [AT] Add a `write_failed` case to `TestWorkerRetries` in `handlers/mercadolivre/worker_test.go`: a `faultyBackend` whose `WriteMsg` returns an error when the message has attachments, as a download transport failure would. Expect a retry and the reservation released. (AC-08, AC-04)
   Commit: `test: cover ML attachment write retry`
 
-- [ ] T043 [AT] Implement spec post-sale step 6 in `handlers/mercadolivre/postsale.go`:
+- [X] T043 [AT] Implement spec post-sale step 6 in `handlers/mercadolivre/postsale.go`:
   - decode `message_attachments`, else `attachments`, into `{filename, potential_security_threat}`;
   - skip flagged entries, entries failing `^[A-Za-z0-9._-]{1,255}$` and entries with no site (each logged with its reason, `item_id` and `channel_uuid`);
   - `WithAttachment(attachmentURL(filename, site))` in API order;

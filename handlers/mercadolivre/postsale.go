@@ -20,29 +20,32 @@ const (
 	resourceNamePacks  = "packs"
 	resourceNameOrders = "orders"
 
-	messageStatusAvailable     = "available"
-	moderationRejected         = "rejected"
-	moderationPendingReview    = "pending_review"
-	missingContentBuyer        = "buyer"
-	missingContentSeller       = "seller"
-	kindPostSale               = "post_sale"
-	reasonStatusPrefix         = "status_"
-	reasonStatusMissing        = "status_missing"
-	reasonSellerEcho           = "seller_echo"
-	reasonModerationRejected   = "moderation_rejected"
-	reasonModerationPending    = "moderation_pending"
-	reasonMessageNotInResponse = "message_not_in_response"
-	reasonPackNotResolved      = "pack_not_resolved"
-	reasonPackWithoutOrders    = "pack_without_orders"
-	reasonOrderPartial         = "order_partial"
-	reasonBuyerNotResolved     = "buyer_not_resolved"
-	reasonSellerMismatch       = "seller_mismatch"
-	reasonEmptyText            = "empty_text"
-	reasonResourceNotFound     = "resource_not_found"
-	reasonProviderInvalidBody  = "provider_invalid_body"
-	reasonProviderRejectedFmt  = "provider_rejected_%d"
-	reasonProviderStatusFmt    = "provider_status_%d"
-	reasonProviderUnreachable  = "provider_unreachable"
+	messageStatusAvailable         = "available"
+	moderationRejected             = "rejected"
+	moderationPendingReview        = "pending_review"
+	missingContentBuyer            = "buyer"
+	missingContentSeller           = "seller"
+	kindPostSale                   = "post_sale"
+	reasonStatusPrefix             = "status_"
+	reasonStatusMissing            = "status_missing"
+	reasonSellerEcho               = "seller_echo"
+	reasonModerationRejected       = "moderation_rejected"
+	reasonModerationPending        = "moderation_pending"
+	reasonMessageNotInResponse     = "message_not_in_response"
+	reasonPackNotResolved          = "pack_not_resolved"
+	reasonPackWithoutOrders        = "pack_without_orders"
+	reasonOrderPartial             = "order_partial"
+	reasonBuyerNotResolved         = "buyer_not_resolved"
+	reasonSellerMismatch           = "seller_mismatch"
+	reasonEmptyText                = "empty_text"
+	reasonAttachmentSecurityThreat = "attachment_security_threat"
+	reasonAttachmentInvalidID      = "attachment_invalid_id"
+	reasonAttachmentSiteUnknown    = "attachment_site_unknown"
+	reasonResourceNotFound         = "resource_not_found"
+	reasonProviderInvalidBody      = "provider_invalid_body"
+	reasonProviderRejectedFmt      = "provider_rejected_%d"
+	reasonProviderStatusFmt        = "provider_status_%d"
+	reasonProviderUnreachable      = "provider_unreachable"
 )
 
 var (
@@ -321,7 +324,8 @@ func (h *handler) processPostSale(ctx context.Context, run *itemRun, now time.Ti
 		return discarded(reasonBuyerNotResolved)
 	}
 
-	if strings.TrimSpace(msg.Text) == "" {
+	attachments := attachmentURLs(run, msg, order.Site)
+	if strings.TrimSpace(msg.Text) == "" && len(attachments) == 0 {
 		return discarded(reasonEmptyText)
 	}
 
@@ -336,6 +340,7 @@ func (h *handler) processPostSale(ctx context.Context, run *itemRun, now time.Ti
 		externalID:  run.resourceID,
 		receivedOn:  parseReceivedOn(msg.ReceivedOn, now),
 		contactName: order.Nickname,
+		attachments: attachments,
 		metadata: map[string]interface{}{
 			"kind":                   kindPostSale,
 			"message_id":             run.resourceID,
@@ -351,6 +356,34 @@ func (h *handler) processPostSale(ctx context.Context, run *itemRun, now time.Ti
 			"question_id":            nil,
 		},
 	})
+}
+
+// attachmentURLs builds the download URL of every attachment that can be fetched, in API order. The site is the
+// message's, else the order's; skipped entries are logged without their user-controlled original filename.
+func attachmentURLs(run *itemRun, msg *mlMessage, orderSite string) []string {
+	site := orderSite
+	if siteIDRegex.MatchString(msg.SiteID) {
+		site = msg.SiteID
+	}
+
+	urls := []string{}
+	for _, attachment := range msg.Attachments {
+		reason := ""
+		switch {
+		case attachment.PotentialSecurityThreat:
+			reason = reasonAttachmentSecurityThreat
+		case !validAttachmentFilename(attachment.Filename):
+			reason = reasonAttachmentInvalidID
+		case site == "":
+			reason = reasonAttachmentSiteUnknown
+		}
+		if reason != "" {
+			itemLog(run.item, run.channel).WithField("reason", reason).Info("attachment skipped")
+			continue
+		}
+		urls = append(urls, attachmentURL(attachment.Filename, site))
+	}
+	return urls
 }
 
 func postSaleDiscardReason(msg *mlMessage, address string) string {

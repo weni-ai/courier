@@ -232,7 +232,7 @@ Only these paths may change:
 
   Commit: `test: add Mercado Livre API fixtures`
 
-- [ ] T016 [P] Create `handlers/mercadolivre/notification_test.go` with:
+- [X] T016 [P] Create `handlers/mercadolivre/notification_test.go` with:
   - `TestParseNotification` (table):
     - `user_id` as a number and as a string;
     - a large `application_id` keeps its precision (`json.Number`);

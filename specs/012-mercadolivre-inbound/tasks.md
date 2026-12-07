@@ -313,7 +313,7 @@ Only these paths may change:
 
 **Independent test**: `go test -p=1 ./handlers/mercadolivre/ -run 'TestWebhook' -count=1`. Every case answers per the contract table, and the ML stub records zero requests.
 
-- [ ] T022 [P] [WH] Create `handlers/mercadolivre/helpers_test.go` with every helper listed in "Names the tasks rely on" (`newMLStub` asserts AC-07 on every request it receives).
+- [X] T022 [P] [WH] Create `handlers/mercadolivre/helpers_test.go` with every helper listed in "Names the tasks rely on" (`newMLStub` asserts AC-07 on every request it receives).
   Commit: `test: add ML handler test helpers`
 
 - [ ] T023 [P] [WH] Create `handlers/mercadolivre/webhook_test.go`:

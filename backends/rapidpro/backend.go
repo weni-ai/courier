@@ -1075,7 +1075,14 @@ func (b *backend) LookupMsgByExternalID(ctx context.Context, channel courier.Cha
 	if !ok {
 		return nil, fmt.Errorf("LookupMsgByExternalID requires a *DBChannel, got %T", channel)
 	}
-	return GetMsgByExternalID(ctx, b, dbChannel.ID(), externalID)
+	msg, err := GetMsgByExternalID(ctx, b, dbChannel.ID(), externalID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, courier.ErrMsgNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return msg, nil
 }
 
 // LookupMsgByID resolves a Temba message id to its row, including metadata.

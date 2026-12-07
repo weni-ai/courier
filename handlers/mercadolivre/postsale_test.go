@@ -44,11 +44,20 @@ func (f *fakeBilling) count() int {
 
 // messageWith returns message_current.json with its message changed by the given function
 func messageWith(t *testing.T, change func(m map[string]interface{})) string {
-	decoder := json.NewDecoder(strings.NewReader(fixture(t, "message_current.json")))
+	return messageFixtureWith(t, "message_current.json", change)
+}
+
+// messageFixtureWith changes the message of a current-shape fixture, or the whole body of a legacy one
+func messageFixtureWith(t *testing.T, name string, change func(m map[string]interface{})) string {
+	decoder := json.NewDecoder(strings.NewReader(fixture(t, name)))
 	decoder.UseNumber()
 	body := map[string]interface{}{}
 	require.NoError(t, decoder.Decode(&body))
-	change(body["messages"].([]interface{})[0].(map[string]interface{}))
+	if messages, isCurrent := body["messages"].([]interface{}); isCurrent {
+		change(messages[0].(map[string]interface{}))
+	} else {
+		change(body)
+	}
 	encoded, err := json.Marshal(body)
 	require.NoError(t, err)
 	return string(encoded)
@@ -331,6 +340,152 @@ func TestPostSaleDrops(t *testing.T) {
 			assertItemGone(t, w.conn, id)
 			assert.Empty(t, w.reservationKeys(), "the reservation must be released")
 			assert.NotEmpty(t, w.backend.channelLogs())
+			w.assertNoPII()
+		})
+	}
+}
+
+func TestPostSaleAttachments(t *testing.T) {
+	const (
+		receipt = "471826944_ba20cdf4-26b4-4c21-a689-5eabe271ddb3.png"
+		invoice = "471826944_6f2e9a01-77c1-4a8e-9e2b-0f5a3c1d2e4f.pdf"
+	)
+	messagePath := "/messages/" + testMessageID
+	ordersPath := "/orders/" + testPackID
+	attachmentsFile := "message_attachments.json"
+	firstEntryOnly := func(m map[string]interface{}) {
+		m["message_attachments"] = m["message_attachments"].([]interface{})[:1]
+	}
+	threatOnly := func(m map[string]interface{}) {
+		m["message_attachments"] = m["message_attachments"].([]interface{})[2:3]
+	}
+
+	tcs := []struct {
+		label       string
+		routes      func(t *testing.T) map[string]stubResponse
+		outcome     string
+		reason      string
+		text        string
+		attachments []string
+		skipped     []string
+	}{
+		{
+			label: "four entries",
+			routes: func(t *testing.T) map[string]stubResponse {
+				return map[string]stubResponse{messagePath: {file: attachmentsFile}}
+			},
+			outcome:     outcomeWritten,
+			text:        "Segue o comprovante",
+			attachments: []string{"{base}/messages/attachments/" + receipt + "?site_id=MLB&tag=post_sale", "{base}/messages/attachments/" + invoice + "?site_id=MLB&tag=post_sale"},
+			skipped:     []string{reasonAttachmentSecurityThreat, reasonAttachmentInvalidID},
+		},
+		{
+			label: "empty text with a valid attachment",
+			routes: func(t *testing.T) map[string]stubResponse {
+				return map[string]stubResponse{messagePath: {body: messageFixtureWith(t, attachmentsFile, func(m map[string]interface{}) {
+					m["text"] = ""
+					firstEntryOnly(m)
+				})}}
+			},
+			outcome:     outcomeWritten,
+			text:        "",
+			attachments: []string{"{base}/messages/attachments/" + receipt + "?site_id=MLB&tag=post_sale"},
+		},
+		{
+			label: "empty text with a flagged attachment",
+			routes: func(t *testing.T) map[string]stubResponse {
+				return map[string]stubResponse{messagePath: {body: messageFixtureWith(t, attachmentsFile, func(m map[string]interface{}) {
+					m["text"] = ""
+					threatOnly(m)
+				})}}
+			},
+			outcome: outcomeDiscarded,
+			reason:  reasonEmptyText,
+			skipped: []string{reasonAttachmentSecurityThreat},
+		},
+		{
+			label: "site from the order",
+			routes: func(t *testing.T) map[string]stubResponse {
+				return map[string]stubResponse{
+					messagePath: {body: messageFixtureWith(t, attachmentsFile, func(m map[string]interface{}) {
+						delete(m, "site_id")
+						firstEntryOnly(m)
+					})},
+					ordersPath: {body: strings.Replace(fixture(t, "order.json"), `"site": "MLB"`, `"site": "MLA"`, 1)},
+				}
+			},
+			outcome:     outcomeWritten,
+			text:        "Segue o comprovante",
+			attachments: []string{"{base}/messages/attachments/" + receipt + "?site_id=MLA&tag=post_sale"},
+		},
+		{
+			label: "no site",
+			routes: func(t *testing.T) map[string]stubResponse {
+				return map[string]stubResponse{
+					messagePath: {body: messageFixtureWith(t, attachmentsFile, func(m map[string]interface{}) {
+						delete(m, "site_id")
+						firstEntryOnly(m)
+					})},
+					ordersPath: {body: strings.Replace(fixture(t, "order.json"), `"site": "MLB",`, ``, 1)},
+				}
+			},
+			outcome: outcomeWritten,
+			text:    "Segue o comprovante",
+			skipped: []string{reasonAttachmentSiteUnknown},
+		},
+		{
+			label: "legacy entry without filename",
+			routes: func(t *testing.T) map[string]stubResponse {
+				return map[string]stubResponse{messagePath: {body: messageFixtureWith(t, "message_legacy.json", func(m map[string]interface{}) {
+					m["attachments"] = []interface{}{map[string]interface{}{}}
+				})}}
+			},
+			outcome: outcomeWritten,
+			text:    testMessageText,
+			skipped: []string{reasonAttachmentInvalidID},
+		},
+	}
+
+	for _, tc := range tcs {
+		t.Run(tc.label, func(t *testing.T) {
+			w := newWorkerHarness(t, newMLChannel(nil), nil)
+			for path, response := range tc.routes(t) {
+				w.stub.set(path, response)
+			}
+			id := w.post(fixture(t, notificationMessagesFile))
+
+			assert.True(t, w.process(time.Now()))
+			w.assertOutcome(id, tc.outcome, tc.reason, logrus.InfoLevel)
+
+			if tc.outcome == outcomeWritten {
+				require.Equal(t, 1, w.backend.LenQueuedMsgs())
+				msg, err := w.backend.GetLastQueueMsg()
+				require.NoError(t, err)
+				assert.Equal(t, tc.text, msg.Text())
+				expected := []string{}
+				for _, attachment := range tc.attachments {
+					expected = append(expected, strings.Replace(attachment, "{base}", apiBaseURL, 1))
+				}
+				assert.Equal(t, expected, append([]string{}, msg.Attachments()...))
+			} else {
+				assert.Zero(t, w.backend.LenQueuedMsgs())
+			}
+
+			skipped := []string{}
+			for _, entry := range w.logs.Entries() {
+				reason, _ := entry.Data["reason"].(string)
+				if strings.HasPrefix(reason, "attachment_") {
+					skipped = append(skipped, reason)
+					assert.Equal(t, id, entry.Data["item_id"])
+					assert.Equal(t, testChannelUUID, entry.Data["channel_uuid"])
+				}
+			}
+			assert.ElementsMatch(t, tc.skipped, skipped)
+
+			for _, line := range w.logs.Lines(t) {
+				assert.NotContains(t, line, "comprovante.")
+				assert.NotContains(t, line, "nota-fiscal")
+			}
 			w.assertNoPII()
 		})
 	}

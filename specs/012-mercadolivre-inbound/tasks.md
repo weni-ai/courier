@@ -499,8 +499,9 @@ Only these paths may change:
 - [X] T039 [PS] Add `TestWorkerLeaseExpiry` to `handlers/mercadolivre/worker_test.go`. Claim an item and reserve as that item, then drop it without finishing (simulated crash). At `now + 121 s`, `processNext` claims it again, takes over its own reservation without waiting (`reserveOK`, not busy) and writes once. (AC-04)
   Commit: `test: cover ML lease expiry takeover`
 
-- [ ] T040 [PS] Run `go test -p=1 -race -run 'ConcurrentRedelivery|LeaseExpiry' ./handlers/mercadolivre/...` locally: green, no race report (research R9).
+- [X] T040 [PS] Run `go test -p=1 -race -run 'ConcurrentRedelivery|LeaseExpiry' ./handlers/mercadolivre/...` locally: green, no race report (research R9).
   Commit: **no commit**
+  Result (2026-12-04): green with `TZ=UTC`, no race report.
 
 ---
 
@@ -510,7 +511,7 @@ Only these paths may change:
 
 **Independent test**: `go test -p=1 ./handlers/mercadolivre/ -run 'TestPostSaleAttachments|TestBuildDownloadMediaRequest' -count=1`.
 
-- [ ] T041 [P] [AT] Add `TestPostSaleAttachments` to `handlers/mercadolivre/postsale_test.go`:
+- [X] T041 [P] [AT] Add `TestPostSaleAttachments` to `handlers/mercadolivre/postsale_test.go`:
   - `message_attachments.json` (four entries) → the message carries exactly two URLs, `{apiBaseURL}/messages/attachments/{filename}?site_id=MLB&tag=post_sale`, in API order;
   - logs show `attachment_security_threat` and `attachment_invalid_id`, without `original_filename`;
   - empty text with one valid attachment → written with empty text;

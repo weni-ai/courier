@@ -380,6 +380,71 @@ func loadChannelByAddressFromDB(ctx context.Context, db *sqlx.DB, channelType co
 	return channel, nil
 }
 
+const channelByTypeTTL = 60 * time.Second
+
+const lookupChannelsByTypeSQL = `
+SELECT
+       org_id,
+       ch.id as id,
+       ch.uuid as uuid,
+       ch.name as name,
+       channel_type, schemes,
+       address,
+       ch.country as country,
+       ch.config as config,
+       org.config as org_config,
+       org.is_anon as org_is_anon
+FROM
+       channels_channel ch
+       JOIN orgs_org org on ch.org_id = org.id
+WHERE
+       ch.channel_type = $1 AND
+       ch.is_active = true AND
+       ch.org_id IS NOT NULL
+LIMIT 2000`
+
+type cachedChannelTypeList struct {
+	channels   []*DBChannel
+	expiration time.Time
+}
+
+var cacheByTypeMutex sync.RWMutex
+var channelByTypeCache = make(map[courier.ChannelType]*cachedChannelTypeList)
+
+func getChannelsByType(ctx context.Context, db *sqlx.DB, channelType courier.ChannelType) ([]*DBChannel, error) {
+	cacheByTypeMutex.RLock()
+	cached, found := channelByTypeCache[channelType]
+	cacheByTypeMutex.RUnlock()
+	if found && cached != nil && cached.expiration.After(time.Now()) {
+		return cached.channels, nil
+	}
+
+	channels, err := loadChannelsByTypeFromDB(ctx, db, channelType)
+	if err != nil {
+		return nil, err
+	}
+
+	cacheByTypeMutex.Lock()
+	channelByTypeCache[channelType] = &cachedChannelTypeList{
+		channels:   channels,
+		expiration: time.Now().Add(channelByTypeTTL),
+	}
+	cacheByTypeMutex.Unlock()
+	return channels, nil
+}
+
+func loadChannelsByTypeFromDB(ctx context.Context, db *sqlx.DB, channelType courier.ChannelType) ([]*DBChannel, error) {
+	var channels []*DBChannel
+	err := db.SelectContext(ctx, &channels, lookupChannelsByTypeSQL, channelType)
+	if err != nil {
+		return nil, err
+	}
+	if channels == nil {
+		channels = []*DBChannel{}
+	}
+	return channels, nil
+}
+
 // getCachedChannelByAddress returns a Channel object for the passed in type and address.
 func getCachedChannelByAddress(channelType courier.ChannelType, address courier.ChannelAddress) (*DBChannel, error) {
 	// first see if the channel exists in our local cache

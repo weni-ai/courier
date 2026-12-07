@@ -71,7 +71,7 @@ require (
 	github.com/lestrrat-go/option v1.0.0 // indirect
 	github.com/naoina/go-stringutil v0.1.0 // indirect
 	github.com/naoina/toml v0.1.1 // indirect
-	github.com/nyaruka/phonenumbers v1.0.71 // indirect
+	github.com/nyaruka/phonenumbers v1.0.71
 	github.com/pmezard/go-difflib v1.0.0 // indirect
 	github.com/rabbitmq/amqp091-go v1.9.0
 	github.com/shopspring/decimal v1.2.0 // indirect

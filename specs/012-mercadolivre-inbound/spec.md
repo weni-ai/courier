@@ -292,7 +292,7 @@ Called by `downloadMediaToS3` inside `WriteMsg` with the worker's item context. 
 - **Idempotency**: every ML call is a GET. The write is guarded by the reservation (concurrent workers), the `done` marker (redeliveries for 72 h) and the pre-write check on `external_id` (crash between write and confirm, and redeliveries after 72 h).
 - **Ordering**: not guaranteed. Parallel workers and retries can write two messages of one buyer out of order; `WithReceivedOn` carries the ML timestamp.
 - **Config staleness**: the channel cache keeps a config for up to 5 minutes (`localTTL`), so a switch turned off, a release or a token refreshed by RP-04 can take that long to reach a worker. An old token yields 401 → retry until the cache refreshes.
-- **Shutdown**: workers exit on `StopChan()`; an interrupted item keeps its lease and is claimed again after 120 s.
+- **Shutdown**: each worker checks `StopChan()` between items, so `Stop` waits for the item in flight to finish (at most `itemProcessingTimeout`, 90 s) before `WaitGroup()` returns; no new item is claimed after the signal. If the process is killed before that (for example a termination grace period shorter than 90 s), the item keeps its lease and is claimed again after 120 s.
 
 ### Security and Authorization
 

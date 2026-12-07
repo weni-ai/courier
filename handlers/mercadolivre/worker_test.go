@@ -406,8 +406,9 @@ func TestInitializeStartsWorkers(t *testing.T) {
 		return h
 	}
 
-	// attempts is -1 once the item is gone
-	attempts := func(h *handler, id string) int {
+	// attempts is -1 once the item is gone. A read error fails the test (assert, since assert.Eventually runs the
+	// condition in another goroutine) instead of passing for "no attempt".
+	attempts := func(t *testing.T, h *handler, id string) int {
 		conn := h.queue.pool.Get()
 		defer conn.Close()
 		raw, err := redis.Bytes(conn.Do("HGET", itemsKey, id))
@@ -415,8 +416,8 @@ func TestInitializeStartsWorkers(t *testing.T) {
 			return -1
 		}
 		item := queueItem{}
-		if err != nil || json.Unmarshal(raw, &item) != nil {
-			return 0
+		if !assert.NoError(t, err) || !assert.NoError(t, json.Unmarshal(raw, &item)) {
+			return -1
 		}
 		return item.Attempts
 	}
@@ -426,7 +427,7 @@ func TestInitializeStartsWorkers(t *testing.T) {
 		id, err := h.queue.enqueue([]byte(fixture(t, notificationMessagesFile)), time.Now())
 		require.NoError(t, err)
 
-		assert.Eventually(t, func() bool { return attempts(h, id) != 0 }, 3*time.Second, 50*time.Millisecond)
+		assert.Eventually(t, func() bool { return attempts(t, h, id) != 0 }, 3*time.Second, 50*time.Millisecond)
 	})
 
 	t.Run("app ID empty", func(t *testing.T) {
@@ -435,7 +436,7 @@ func TestInitializeStartsWorkers(t *testing.T) {
 		require.NoError(t, err)
 
 		time.Sleep(3 * time.Second)
-		assert.Equal(t, 0, attempts(h, id), "no claim may run without the app ID")
+		assert.Equal(t, 0, attempts(t, h, id), "no claim may run without the app ID")
 	})
 }
 

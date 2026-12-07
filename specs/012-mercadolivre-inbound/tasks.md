@@ -606,7 +606,7 @@ Only these paths may change:
   - `LookupMsgByExternalID` returning `ErrMsgNotFound`.
   Commit: `docs: add 1.84.0 changelog entry`
 
-- [ ] T051 Run [quickstart.md](./quickstart.md) section 1:
+- [X] T051 Run [quickstart.md](./quickstart.md) section 1:
   - `go test -p=1 ./...`;
   - `go vet ./handlers/mercadolivre/... ./backends/rapidpro/... .`;
   - `gofmt -l` on the touched paths (prints nothing);
@@ -618,6 +618,13 @@ Only these paths may change:
   - no application log in the tests contains a buyer ID or text.
 
   Open PR 2 naming [spec.md](./spec.md).
+  Result (2026-12-04):
+  - every package is green except the root package, `billing` and `templates`, which need a local RabbitMQ; the root tests added by this feature pass when run on their own;
+  - vet, gofmt and the `-race` command are clean;
+  - the local `main` lags this branch, so the scope check diffed from the feature's first commit (`dd09e75f^`, excluding `specs/`): only scope-guard paths changed;
+  - the token grep matches only this file's spec text;
+  - `TestWorkerLogsNoPII` and `TestPreSalePII` cover the log check;
+  - PR 2 is left to the maintainer.
   Commit: **no commit**
 
 - [ ] T052 After the merge, run [quickstart.md](./quickstart.md) sections 2 and 3 in staging (local smoke check, then the pilot seller with the three buyer actions, the 30-minute watch and the rollback drill). Record the results in the PR.

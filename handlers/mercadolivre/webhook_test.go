@@ -141,10 +141,18 @@ func TestWebhookLatency(t *testing.T) {
 
 func TestWebhookMethods(t *testing.T) {
 	backend := newFaultyBackend()
-	s, _ := newTestServerWithChannel(t, backend, newMLChannel(nil))
+	s, h := newTestServerWithChannel(t, backend, newMLChannel(nil))
 
-	req := httptest.NewRequest(http.MethodGet, "https://"+s.Config().Domain+receiveURL, nil)
-	recorder := httptest.NewRecorder()
-	s.Router().ServeHTTP(recorder, req)
-	assert.NotEqual(t, http.StatusOK, recorder.Code)
+	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
+		t.Run(method, func(t *testing.T) {
+			req := httptest.NewRequest(method, "https://"+s.Config().Domain+receiveURL, strings.NewReader(fixture(t, notificationMessagesFile)))
+			req.Header.Set("Content-Type", "application/json")
+			recorder := httptest.NewRecorder()
+			s.Router().ServeHTTP(recorder, req)
+
+			assert.Equal(t, http.StatusMethodNotAllowed, recorder.Code)
+		})
+	}
+
+	assert.Empty(t, queuedBodies(t, h.queue.pool), "a valid notification sent with another verb must not be queued")
 }

@@ -363,7 +363,7 @@ Only these paths may change:
   (AC-04, AC-07)
   Commit: `test: cover ML API client`
 
-- [ ] T026 Create `handlers/mercadolivre/api.go` with `apiBaseURL`, `fetch` (builds the GET with `http.NewRequestWithContext` under a `mlRequestTimeout` child context, calls `utils.MakeHTTPRequest`, builds the log with `courier.NewChannelLogFromRR` from `redactAuthorization(rr)`), `classifyStatus` and `redactAuthorization`. Makes T025 pass.
+- [X] T026 Create `handlers/mercadolivre/api.go` with `apiBaseURL`, `fetch` (builds the GET with `http.NewRequestWithContext` under a `mlRequestTimeout` child context, calls `utils.MakeHTTPRequest`, builds the log with `courier.NewChannelLogFromRR` from `redactAuthorization(rr)`), `classifyStatus` and `redactAuthorization`. Makes T025 pass.
   Commit: `feat: add ML API client with redaction`
 
 - [ ] T027 [P] Create `handlers/mercadolivre/media_test.go`:

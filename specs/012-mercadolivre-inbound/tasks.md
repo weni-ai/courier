@@ -496,7 +496,7 @@ Only these paths may change:
   These tests should pass on top of T037; if they do not, fix `worker.go` within this task. (AC-01, AC-04)
   Commit: `test: cover ML post-sale retries`
 
-- [ ] T039 [PS] Add `TestWorkerLeaseExpiry` to `handlers/mercadolivre/worker_test.go`. Claim an item and reserve as that item, then drop it without finishing (simulated crash). At `now + 121 s`, `processNext` claims it again, takes over its own reservation without waiting (`reserveOK`, not busy) and writes once. (AC-04)
+- [X] T039 [PS] Add `TestWorkerLeaseExpiry` to `handlers/mercadolivre/worker_test.go`. Claim an item and reserve as that item, then drop it without finishing (simulated crash). At `now + 121 s`, `processNext` claims it again, takes over its own reservation without waiting (`reserveOK`, not busy) and writes once. (AC-04)
   Commit: `test: cover ML lease expiry takeover`
 
 - [ ] T040 [PS] Run `go test -p=1 -race -run 'ConcurrentRedelivery|LeaseExpiry' ./handlers/mercadolivre/...` locally: green, no race report (research R9).

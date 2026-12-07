@@ -556,6 +556,33 @@ func TestWorkerConfirmFailure(t *testing.T) {
 	assert.Equal(t, 1, w.backend.LenQueuedMsgs())
 }
 
+func TestWorkerLeaseExpiry(t *testing.T) {
+	w := newWorkerHarness(t, newMLChannel(nil), nil)
+	id := w.post(fixture(t, notificationMessagesFile))
+
+	now := time.Now()
+	item, status, err := w.h.queue.claim(now)
+	require.NoError(t, err)
+	require.Equal(t, claimOK, status)
+	require.Equal(t, id, item.ID)
+
+	conn := w.h.queue.pool.Get()
+	result, err := reserve(conn, messageReservationKey(), item.ID, item.Lease)
+	conn.Close()
+	require.NoError(t, err)
+	require.Equal(t, reserveOK, result)
+
+	// the worker crashes here: the item is neither finished nor its reservation released
+
+	assert.True(t, w.process(now.Add(itemLeaseDuration+time.Second)))
+	entry := w.assertOutcome(id, outcomeWritten, "", logrus.InfoLevel)
+	assert.Equal(t, 2, entry.Data["attempts"])
+	assert.Equal(t, 1, w.backend.LenQueuedMsgs())
+	assert.Empty(t, w.itemIDs())
+	value, _ := reservationState(t, w.conn, messageReservationKey())
+	assert.Equal(t, reservationDone, value)
+}
+
 func TestWorkerLogsNoPII(t *testing.T) {
 	w := newWorkerHarness(t, newMLChannel(map[string]interface{}{configExpiresAt: "not-a-date"}), nil)
 	w.post(fixture(t, notificationMessagesFile))

@@ -182,7 +182,7 @@ Only these paths may change:
 - [X] T009 In `log.go`, make `LogRequestIgnored` and `LogRequestHandled` add `channel_uuid` only when the channel is not nil, as `LogRequestError` already does. Messages and other fields stay the same. Makes T008 pass.
   Commit: `fix: allow nil channel in request logs`
 
-- [ ] T010 [P] Add `TestHandleReceivedMsgBilling` to `server_test.go`. A fake `billing.Client` records `SendAsync` calls, and `s.SetBilling(fake)` is set on a server built with `NewServer`. `HandleReceivedMsgBilling(s, msg)` on a `MockBackend` incoming message sends one message with routing key `billing.RoutingKeyCreate`, the channel UUID, the channel type and the external ID. Compile-fails before T011.
+- [X] T010 [P] Add `TestHandleReceivedMsgBilling` to `server_test.go`. A fake `billing.Client` records `SendAsync` calls, and `s.SetBilling(fake)` is set on a server built with `NewServer`. `HandleReceivedMsgBilling(s, msg)` on a `MockBackend` incoming message sends one message with routing key `billing.RoutingKeyCreate`, the channel UUID, the channel type and the external ID. Compile-fails before T011.
   Commit: `test: cover received message billing`
 
 - [ ] T011 In `server.go`, rename `handleBilling(s *server, msg Msg)` to the exported `HandleReceivedMsgBilling(s Server, msg Msg) error` with the same body (it only uses `s.Billing()`), add a doc comment, and make `channelHandleWrapper` call it. Makes T010 pass; `TestServer` stays green.

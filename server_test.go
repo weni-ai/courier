@@ -3,12 +3,14 @@ package courier
 import (
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/nyaruka/courier/billing"
 	"github.com/nyaruka/courier/templates"
 	"github.com/nyaruka/courier/utils"
+	"github.com/nyaruka/gocommon/urns"
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 )
@@ -127,5 +129,49 @@ func TestSanitizeBody(t *testing.T) {
 	for _, tc := range tcs {
 		result := sanitizeBody(tc.Body)
 		assert.Equal(t, tc.Result, result, "%s: unexpected result", tc.Label)
+	}
+}
+
+type billingCall struct {
+	msg        billing.Message
+	routingKey string
+}
+
+type fakeBillingClient struct {
+	mu    sync.Mutex
+	calls []billingCall
+}
+
+func (c *fakeBillingClient) Send(msg billing.Message, routingKey string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.calls = append(c.calls, billingCall{msg, routingKey})
+	return nil
+}
+
+func (c *fakeBillingClient) SendAsync(msg billing.Message, routingKey string, pre func(), post func()) {
+	c.Send(msg, routingKey)
+}
+
+func TestHandleReceivedMsgBilling(t *testing.T) {
+	backend := NewMockBackend()
+	s := NewServer(NewConfig(), backend)
+	fake := &fakeBillingClient{}
+	s.SetBilling(fake)
+
+	channel := NewMockChannel("dbc126ed-66bc-4e28-b67b-81dc3327c95d", "ML", "123456789", "", nil)
+	msg := backend.NewIncomingMsg(channel, urns.URN("tel:+12065551212"), "hello").WithExternalID("ext-1")
+
+	assert.NoError(t, HandleReceivedMsgBilling(s, msg))
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if assert.Len(t, fake.calls, 1) {
+		call := fake.calls[0]
+		assert.Equal(t, billing.RoutingKeyCreate, call.routingKey)
+		assert.Equal(t, "dbc126ed-66bc-4e28-b67b-81dc3327c95d", call.msg.ChannelUUID)
+		assert.Equal(t, "ML", call.msg.ChannelType)
+		assert.Equal(t, "ext-1", call.msg.MessageID)
+		assert.Equal(t, "I", call.msg.Direction)
 	}
 }

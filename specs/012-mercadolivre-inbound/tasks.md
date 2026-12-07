@@ -523,7 +523,7 @@ Only these paths may change:
   (AC-08)
   Commit: `test: cover ML post-sale attachments`
 
-- [ ] T042 [P] [AT] Add a `write_failed` case to `TestWorkerRetries` in `handlers/mercadolivre/worker_test.go`: a `faultyBackend` whose `WriteMsg` returns an error when the message has attachments, as a download transport failure would. Expect a retry and the reservation released. (AC-08, AC-04)
+- [X] T042 [P] [AT] Add a `write_failed` case to `TestWorkerRetries` in `handlers/mercadolivre/worker_test.go`: a `faultyBackend` whose `WriteMsg` returns an error when the message has attachments, as a download transport failure would. Expect a retry and the reservation released. (AC-08, AC-04)
   Commit: `test: cover ML attachment write retry`
 
 - [ ] T043 [AT] Implement spec post-sale step 6 in `handlers/mercadolivre/postsale.go`:

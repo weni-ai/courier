@@ -476,6 +476,17 @@ func TestWorkerRetries(t *testing.T) {
 		}, fix: func(w *workerHarness) {
 			w.backend.SetErrorOnQueue(false)
 		}},
+		{label: "attachment download error", reason: reasonWriteFailed, fail: func(w *workerHarness) {
+			w.stub.set(messagePath, stubResponse{file: "message_attachments.json"})
+			w.backend.writeMsg = func(ctx context.Context, msg courier.Msg) error {
+				if len(msg.Attachments()) > 0 {
+					return errors.New("unable to download attachment: connection reset by peer")
+				}
+				return w.backend.MockBackend.WriteMsg(ctx, msg)
+			}
+		}, fix: func(w *workerHarness) {
+			w.backend.writeMsg = nil
+		}},
 		{label: "lookup error", reason: reasonLookupFailed, fail: func(w *workerHarness) {
 			w.backend.lookupMsgByExternalID = failingLookup
 		}, fix: func(w *workerHarness) {

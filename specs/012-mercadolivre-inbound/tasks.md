@@ -279,7 +279,7 @@ Only these paths may change:
   (AC-04)
   Commit: `test: cover ML inbound queue scripts`
 
-- [ ] T019 Create `handlers/mercadolivre/queue.go`:
+- [X] T019 Create `handlers/mercadolivre/queue.go`:
   - the key constants and `inboundQueue{pool *redis.Pool}`;
   - `runScript` (`EVALSHA` through `redis.DoWithTimeout`, then `EVAL` on a `NOSCRIPT` error, research R7);
   - the five Lua scripts (`enqueue`, `claim`, `complete`, `reschedule`, `dead_letter`). They receive `now_ms` and never call `TIME`, use only Redis 3.2 commands plus `cjson`, and compare the lease before every change;

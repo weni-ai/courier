@@ -599,7 +599,7 @@ Only these paths may change:
 - [X] T049 Set `replace github.com/nyaruka/gocommon => github.com/weni-ai/gocommon <T002 tag>` in `go.mod`, run `go mod tidy` and check that `go.sum` changes only for gocommon. Then run `go test -p=1 ./... -count=1`. Because the T002 tag already exists, this commit lands right after T012 (PR 1 must not carry it), before Phase 3.
   Commit: `chore: bump gocommon for mercadolivre scheme`
 
-- [ ] T050 Add the `1.84.0` entry at the top of `WENI-CHANGELOG.md`, in the file's existing format. It lists:
+- [X] T050 Add the `1.84.0` entry at the top of `WENI-CHANGELOG.md`, in the file's existing format. It lists:
   - the Mercado Livre inbound handler (post-sale messages with attachments, pre-sale questions, `POST /c/ml/receive`, `COURIER_MERCADOLIVRE_APP_ID`);
   - the `getChannelByAddress` waiter fix;
   - nil-safe request logs;

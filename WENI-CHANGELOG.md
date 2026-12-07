@@ -1,3 +1,10 @@
+1.84.0
+----------
+ * feat: add the Mercado Livre (ML) inbound handler: post-sale messages with attachments and pre-sale questions, received on POST /c/ml/receive and enabled by COURIER_MERCADOLIVRE_APP_ID
+ * fix: stop getChannelByAddress waiters when the channel is not found or the context ends
+ * fix: allow request logs without a channel
+ * fix: return ErrMsgNotFound from LookupMsgByExternalID when no message has the external id
+
 1.83.0
 ----------
  * feat: add opt-in OAuth2 access token refresh for E2 channels (token_refresh_enabled)

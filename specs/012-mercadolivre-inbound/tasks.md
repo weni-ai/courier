@@ -347,7 +347,7 @@ Only these paths may change:
 
 **Checkpoint**: `go test -p=1 ./handlers/mercadolivre/ -run 'TestFetch|TestClassifyStatus|TestRedact|TestBuildDownloadMediaRequest|TestAttachmentURL' -count=1` is green.
 
-- [ ] T025 [P] Create `handlers/mercadolivre/api_test.go`:
+- [X] T025 [P] Create `handlers/mercadolivre/api_test.go`:
   - `TestClassifyStatus` (table):
     - 200 → ok;
     - 206 without `X-Content-Missing` → ok;

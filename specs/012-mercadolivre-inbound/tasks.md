@@ -176,7 +176,7 @@ Only these paths may change:
 - [X] T007 In `LookupMsgByExternalID` (`backends/rapidpro/backend.go`), map `sql.ErrNoRows` (checked with `errors.Is`) to `courier.ErrMsgNotFound`; other errors pass through. Makes T006 pass. `handlers/email` keeps working (it treats any error as "no parent").
   Commit: `fix: return ErrMsgNotFound on missing external id`
 
-- [ ] T008 [P] Create `log_test.go` (package `courier`) with `TestRequestLogsWithNilChannel`, using `github.com/sirupsen/logrus/hooks/test`: `LogRequestIgnored(r, nil, "x")` and `LogRequestHandled(r, nil, "x")` do not panic and emit one entry each, without a `channel_uuid` field, with `details` = `x`. With a `MockChannel`, `channel_uuid` is present. It panics before T009.
+- [X] T008 [P] Create `log_test.go` (package `courier`) with `TestRequestLogsWithNilChannel`, using `github.com/sirupsen/logrus/hooks/test`: `LogRequestIgnored(r, nil, "x")` and `LogRequestHandled(r, nil, "x")` do not panic and emit one entry each, without a `channel_uuid` field, with `details` = `x`. With a `MockChannel`, `channel_uuid` is present. It panics before T009.
   Commit: `test: cover request logs without channel`
 
 - [ ] T009 In `log.go`, make `LogRequestIgnored` and `LogRequestHandled` add `channel_uuid` only when the channel is not nil, as `LogRequestError` already does. Messages and other fields stay the same. Makes T008 pass.

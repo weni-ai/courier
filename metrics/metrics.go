@@ -162,6 +162,16 @@ var media_upload_size = promauto.NewSummary(prometheus.SummaryOpts{
 	Objectives: summaryObjectives,
 })
 
+var ml_inbound_pending = promauto.NewGauge(prometheus.GaugeOpts{
+	Name: "ml_inbound_pending",
+	Help: "The number of Mercado Livre notifications waiting in the inbound queue",
+})
+
+var ml_inbound_outcomes = promauto.NewCounterVec(prometheus.CounterOpts{
+	Name: "ml_inbound_outcomes_total",
+	Help: "The number of processed Mercado Livre notifications by outcome",
+}, []string{"outcome"})
+
 func SetAvailableWorkers(count int) {
 	availableWorkers.Set(float64(count))
 }
@@ -264,4 +274,12 @@ func IncrementNewContactsByUUID(channelUUID uuid.UUID) {
 
 func IncrementMediaUploadSize(size int) {
 	media_upload_size.Observe(float64(size))
+}
+
+func SetMLInboundPending(count float64) {
+	ml_inbound_pending.Set(count)
+}
+
+func IncMLInboundOutcome(outcome string) {
+	ml_inbound_outcomes.WithLabelValues(outcome).Inc()
 }

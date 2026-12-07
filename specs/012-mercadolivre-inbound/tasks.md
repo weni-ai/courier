@@ -387,7 +387,7 @@ Only these paths may change:
 
 **Independent test**: `go test -p=1 ./handlers/mercadolivre/ -run 'TestWorker|TestInitializeStartsWorkers' -count=1`. The post-sale `TestWorker*` tests (T038) do not exist yet at this point.
 
-- [ ] T029 [P] [WK] Add the two series to `metrics/metrics.go`, following the file's `promauto` pattern:
+- [X] T029 [P] [WK] Add the two series to `metrics/metrics.go`, following the file's `promauto` pattern:
   - gauge `ml_inbound_pending`, set through `SetMLInboundPending(count float64)`;
   - counter vector `ml_inbound_outcomes_total{outcome}`, incremented through `IncMLInboundOutcome(outcome string)`.
   Commit: `feat: add ML inbound metrics`

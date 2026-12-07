@@ -392,7 +392,7 @@ Only these paths may change:
   - counter vector `ml_inbound_outcomes_total{outcome}`, incremented through `IncMLInboundOutcome(outcome string)`.
   Commit: `feat: add ML inbound metrics`
 
-- [ ] T030 [P] [WK] Create `handlers/mercadolivre/worker_test.go`. Items are posted through the router with `postNotification` and processed with `processNext(ctx, now)`.
+- [X] T030 [P] [WK] Create `handlers/mercadolivre/worker_test.go`. Items are posted through the router with `postNotification` and processed with `processNext(ctx, now)`.
   - `TestWorkerChannelChecks` (table): unknown seller (this is also the inactive-channel case, because the real lookup filters `is_active = true` and returns `ErrChannelNotFound`; `MockBackend` has no activity flag), `oauth_status` `needs_reconnect`, `post_sale_enabled` false, `pre_sale_enabled` false, and a `faultyBackend` returning `courier.ErrChannelWrongType`. Each is discarded with the exact reason, completed, holds no reservation, and the ML stub saw zero requests. A `faultyBackend` returning a plain DB error from `GetChannelByAddress` → retry, item rescheduled with `attempts` 1. (AC-04, AC-05)
   - `TestWorkerTokenChecks`: an empty `access_token` and an `expires_at` of `"not-a-date"` → retry `config_invalid` at error level. An `expires_at` within 2 min → retry `token_expired`. Each has zero ML requests, a released reservation and the item rescheduled. (AC-04)
   - `TestWorkerReservationOutcomes`: a pre-set `done` key → discard `duplicate` with zero ML requests. A key held by another item → retry with a due time exactly `now + reservationBusyRetryDelay`. (AC-01, AC-04)

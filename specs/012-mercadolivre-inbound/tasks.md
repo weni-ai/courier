@@ -376,7 +376,7 @@ Only these paths may change:
   (AC-08)
   Commit: `test: cover ML attachment download builder`
 
-- [ ] T028 Create `handlers/mercadolivre/media.go` with `attachmentURL` and `BuildDownloadMediaRequest`, which accepts only URLs whose parsed scheme and host equal `apiBaseURL` and whose path starts with `/messages/attachments/`, and uses the `filename` and `site` regex constants. Makes T027 pass.
+- [X] T028 Create `handlers/mercadolivre/media.go` with `attachmentURL` and `BuildDownloadMediaRequest`, which accepts only URLs whose parsed scheme and host equal `apiBaseURL` and whose path starts with `/messages/attachments/`, and uses the `filename` and `site` regex constants. Makes T027 pass.
   Commit: `feat: build authenticated ML media requests`
 
 ---

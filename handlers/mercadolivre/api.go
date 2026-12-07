@@ -20,6 +20,15 @@ const (
 	fetchLogErrorDescription = "Fetch ML Resource Error"
 
 	headerContentMissing = "X-Content-Missing"
+
+	queryTag        = "tag"
+	queryMarkAsRead = "mark_as_read"
+	querySiteID     = "site_id"
+	queryAPIVersion = "api_version"
+
+	tagPostSale         = "post_sale"
+	markAsReadFalse     = "false"
+	questionsAPIVersion = "4"
 )
 
 // fetchStatus is what a worker does with the result of an ML read

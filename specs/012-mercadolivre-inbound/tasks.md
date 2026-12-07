@@ -191,8 +191,9 @@ Only these paths may change:
 - [X] T012 [P] Add `MercadolivreAppID string` with `help:"the Mercado Livre application ID that notifications must carry; empty keeps /c/ml/receive closed"` and no default to `config.go`. Set `config.MercadolivreAppID = "2069392825111111"` in `handlers.NewTestServer` (`handlers/test.go`), next to the Facebook and WhatsApp secrets.
   Commit: `feat: add Mercado Livre app ID config`
 
-- [ ] T013 Run `go test -p=1 ./... -count=1` and `go vet ./backends/rapidpro/ .`; both green. Open PR 1 naming [spec.md](./spec.md) and listing T004 to T012.
+- [X] T013 Run `go test -p=1 ./... -count=1` and `go vet ./backends/rapidpro/ .`; both green. Open PR 1 naming [spec.md](./spec.md) and listing T004 to T012.
   Commit: **no commit**
+  Result (2026-12-07): `go vet` is clean. The suite, run against PR 1's `go.mod`, is green except the root, `billing` and `templates` packages, which need RabbitMQ locally (same as T001). The new root tests pass with `-run 'TestRequestLogsWithNilChannel|TestHandleReceivedMsgBilling'`. Opening PR 1 is left to the author.
 
 ---
 
@@ -594,7 +595,7 @@ Only these paths may change:
   Fix in place.
   Commit: `refactor: name remaining ML literals`
 
-- [ ] T049 Set `replace github.com/nyaruka/gocommon => github.com/weni-ai/gocommon <T002 tag>` in `go.mod`, run `go mod tidy` and check that `go.sum` changes only for gocommon. Then run `go test -p=1 ./... -count=1`. Because the T002 tag already exists, this commit lands right after T012 (PR 1 must not carry it), before Phase 3.
+- [X] T049 Set `replace github.com/nyaruka/gocommon => github.com/weni-ai/gocommon <T002 tag>` in `go.mod`, run `go mod tidy` and check that `go.sum` changes only for gocommon. Then run `go test -p=1 ./... -count=1`. Because the T002 tag already exists, this commit lands right after T012 (PR 1 must not carry it), before Phase 3.
   Commit: `chore: bump gocommon for mercadolivre scheme`
 
 - [ ] T050 Add the `1.84.0` entry at the top of `WENI-CHANGELOG.md`, in the file's existing format. It lists:

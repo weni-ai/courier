@@ -366,7 +366,7 @@ Only these paths may change:
 - [X] T026 Create `handlers/mercadolivre/api.go` with `apiBaseURL`, `fetch` (builds the GET with `http.NewRequestWithContext` under a `mlRequestTimeout` child context, calls `utils.MakeHTTPRequest`, builds the log with `courier.NewChannelLogFromRR` from `redactAuthorization(rr)`), `classifyStatus` and `redactAuthorization`. Makes T025 pass.
   Commit: `feat: add ML API client with redaction`
 
-- [ ] T027 [P] Create `handlers/mercadolivre/media_test.go`:
+- [X] T027 [P] Create `handlers/mercadolivre/media_test.go`:
   - `TestAttachmentURL`: `{apiBaseURL}/messages/attachments/471826944_ba20cdf4-26b4-4c21-a689-5eabe271ddb3.png?site_id=MLB&tag=post_sale`.
   - `TestBuildDownloadMediaRequest`:
     - an ML attachment URL → a GET whose context is the one passed in, with `Authorization: Bearer test-ml-access-token` and the `User-Agent`;

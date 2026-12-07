@@ -419,7 +419,7 @@ Only these paths may change:
 - [X] T032 [P] [WK] Add `TestWorkerLoop` to `handlers/mercadolivre/worker_test.go`. A handler with `startWorkers` true on a test server whose `StopChan()` is closed after one item: `workerLoop` processes the queued item, exits within 2 s after the stop signal, and `WaitGroup().Wait()` returns. The pending gauge updater runs in only one loop (index 0).
   Commit: `test: cover ML worker loop shutdown`
 
-- [ ] T033 [WK] Implement `startWorkers` and `workerLoop` in `handlers/mercadolivre/worker.go`:
+- [X] T033 [WK] Implement `startWorkers` and `workerLoop` in `handlers/mercadolivre/worker.go`:
   - `inboundWorkersPerInstance` goroutines, each registered on `Server().WaitGroup()`, looping until `Server().StopChan()` closes;
   - sleep `emptyQueuePollInterval` when nothing is due, log and sleep on a Redis error;
   - loop 0 calls `SetMLInboundPending(pendingCount)` every `pendingGaugeInterval`.

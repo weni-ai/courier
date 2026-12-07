@@ -45,6 +45,9 @@ var (
 	errInvalidExpiresAt = errors.New("expires_at is not RFC 3339")
 )
 
+// setPendingGauge is a variable so tests can count the samples
+var setPendingGauge = metrics.SetMLInboundPending
+
 // itemResult is how the pipeline ended for one item
 type itemResult struct {
 	outcome string
@@ -88,6 +91,54 @@ type itemRun struct {
 func (r *itemRun) addLog(log *courier.ChannelLog) {
 	if log != nil {
 		r.logs = append(r.logs, log)
+	}
+}
+
+// startWorkers starts the inbound worker loops, which stop when the server does
+func (h *handler) startWorkers() {
+	wg := h.Server().WaitGroup()
+	for i := 0; i < inboundWorkersPerInstance; i++ {
+		wg.Add(1)
+		go h.workerLoop(i)
+	}
+}
+
+// workerLoop processes due items until the server stops. Loop 0 also samples the pending gauge, so each instance
+// reports it once.
+func (h *handler) workerLoop(index int) {
+	defer h.Server().WaitGroup().Done()
+
+	stop := h.Server().StopChan()
+	log := logrus.WithFields(logrus.Fields{"comp": logComponent, "worker": index})
+	var nextGaugeSample time.Time
+
+	for {
+		select {
+		case <-stop:
+			return
+		default:
+		}
+
+		if index == 0 && !time.Now().Before(nextGaugeSample) {
+			if count, err := h.queue.pendingCount(); err != nil {
+				log.WithError(err).Error("error counting inbound items")
+			} else {
+				setPendingGauge(float64(count))
+			}
+			nextGaugeSample = time.Now().Add(pendingGaugeInterval)
+		}
+
+		processed, err := h.processNext(context.Background(), time.Now())
+		if err != nil {
+			log.WithError(err).Error("error claiming inbound item")
+		}
+		if err != nil || !processed {
+			select {
+			case <-stop:
+				return
+			case <-time.After(emptyQueuePollInterval):
+			}
+		}
 	}
 }
 

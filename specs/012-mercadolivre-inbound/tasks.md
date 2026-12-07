@@ -316,7 +316,7 @@ Only these paths may change:
 - [X] T022 [P] [WH] Create `handlers/mercadolivre/helpers_test.go` with every helper listed in "Names the tasks rely on" (`newMLStub` asserts AC-07 on every request it receives).
   Commit: `test: add ML handler test helpers`
 
-- [ ] T023 [P] [WH] Create `handlers/mercadolivre/webhook_test.go`:
+- [X] T023 [P] [WH] Create `handlers/mercadolivre/webhook_test.go`:
   - `TestWebhookAccepted` via `handlers.RunChannelTestCases` with `NoQueueErrorCheck` and `NoInvalidChannelCheck`, for both topics: 200 with `Accepted`. Afterwards `ml:inbound:items` holds exactly the posted body, and the ML stub recorded zero requests.
   - `TestWebhookIgnored` via `RunChannelTestCases`: 200 with `Ignored` and an empty queue for `actions: ["read"]`, topic `orders_v2`, `items`, `vis_leads`, a mismatched `application_id`, a missing `application_id`, and a bad resource for each topic.
   - `TestWebhookInvalid`: 400 for invalid JSON, a missing field, `user_id` `"12a"`, and a body of `maxNotificationBodyBytes + 1` bytes (research R8). Nothing queued.

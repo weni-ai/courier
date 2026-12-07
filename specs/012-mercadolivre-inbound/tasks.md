@@ -53,7 +53,7 @@ Only these paths may change:
 
 **Handler** (`handlers/mercadolivre`, type `handler` embedding `handlers.BaseHandler`):
 
-- Construction and fields: `newHandler()` sets `startWorkers: true`; tests build `&handler{BaseHandler: ..., startWorkers: false}` through `newTestHandler()`. The `queue *inboundQueue` field is created in `Initialize` from `Backend().RedisPool()`.
+- Construction and fields: `newHandler()` sets `workersEnabled: true`; tests build `&handler{BaseHandler: ..., workersEnabled: false}` through `newTestHandler()`. The field is not named `startWorkers` because Go forbids a field and a method with the same name. The `queue *inboundQueue` field is created in `Initialize` from `Backend().RedisPool()`. `courier.ChannelHandler` requires `SendMsg`; it returns a `failed` status with a channel log, because sending is out of scope.
 - `notification.go`:
   - `type notification struct { Resource, UserID, Topic, ApplicationID string; Attempts int; Actions []string }`;
   - `parseNotification(body []byte) (*notification, error)`;
@@ -203,7 +203,7 @@ Only these paths may change:
 
 **Checkpoint**: `go test -p=1 ./handlers/mercadolivre/ -run 'TestParseNotification|TestResourceID' -count=1` is green.
 
-- [ ] T014 Create `handlers/mercadolivre/mercadolivre.go`:
+- [X] T014 Create `handlers/mercadolivre/mercadolivre.go`:
   - every constant in "Names the tasks rely on" above;
   - the `handler` type with `startWorkers bool` and `queue *inboundQueue`;
   - `newHandler()` built on `handlers.NewBaseHandlerWithParams(courier.ChannelType("ML"), "Mercado Livre", false)` with `startWorkers: true`;

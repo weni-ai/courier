@@ -290,7 +290,7 @@ Only these paths may change:
   Every connection is taken per call and closed right after. Makes T018 pass.
   Commit: `feat: add durable ML inbound queue`
 
-- [ ] T020 [P] Create `handlers/mercadolivre/reservation_test.go` with `TestReservation`, on real Redis:
+- [X] T020 [P] Create `handlers/mercadolivre/reservation_test.go` with `TestReservation`, on real Redis:
   - `reserve` on a new key → `reserveOK`, value `r:{item}:{lease}`, PTTL about 3 min;
   - the same item with a new lease → `reserveOK`, value updated (takeover after a crash, spec worker step 7);
   - another item → `reserveBusy`;

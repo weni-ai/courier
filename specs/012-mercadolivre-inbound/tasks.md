@@ -329,7 +329,7 @@ Only these paths may change:
   (AC-05, AC-06)
   Commit: `test: cover ML webhook responses`
 
-- [ ] T024 [WH] Implement the webhook in `handlers/mercadolivre/mercadolivre.go`:
+- [X] T024 [WH] Implement the webhook in `handlers/mercadolivre/mercadolivre.go`:
   - `GetChannel` reads `maxNotificationBodyBytes + 1` with `handlers.ReadBody`, rejects an oversize body, runs `parseNotification`, returns an error so the wrapper answers 400, and otherwise returns `(nil, nil)`.
   - The handler func, registered in `Initialize` as `s.AddHandlerRoute(h, http.MethodPost, "receive", h.receive)`, follows the spec webhook steps 2.1 to 2.6 in order, using `courier.WriteDataResponse` for `Accepted` and 503 and `courier.WriteIgnored` plus `courier.LogRequestIgnored(r, nil, reason)` for ignored requests.
   - It always returns `nil, nil` to the wrapper.

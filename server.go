@@ -399,7 +399,7 @@ func (s *server) channelHandleWrapper(handler ChannelHandler, handlerFunc Channe
 				metrics.SetMsgReceiveByUUID(channel.UUID().UUID, millisecondDuration)
 				LogMsgReceived(r, e)
 
-				if err := handleBilling(s, e); err != nil {
+				if err := HandleReceivedMsgBilling(s, e); err != nil {
 					logrus.WithError(err).Info("Error handle billing on receive msg")
 				}
 
@@ -631,7 +631,9 @@ func (s *server) CheckS3() error {
 	return nil
 }
 
-func handleBilling(s *server, msg Msg) error {
+// HandleReceivedMsgBilling publishes an incoming message to the billing service. Handlers that
+// write messages outside an HTTP request (and so outside channelHandleWrapper) call it themselves.
+func HandleReceivedMsgBilling(s Server, msg Msg) error {
 	isMultiAgentsConf := msg.Channel().OrgConfigForKey("is_multi_agents", false)
 	isMultiAgents, _ := isMultiAgentsConf.(bool) // if true project is ab2, publish only if is ab1
 	if isMultiAgents {

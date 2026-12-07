@@ -185,7 +185,7 @@ Only these paths may change:
 - [X] T010 [P] Add `TestHandleReceivedMsgBilling` to `server_test.go`. A fake `billing.Client` records `SendAsync` calls, and `s.SetBilling(fake)` is set on a server built with `NewServer`. `HandleReceivedMsgBilling(s, msg)` on a `MockBackend` incoming message sends one message with routing key `billing.RoutingKeyCreate`, the channel UUID, the channel type and the external ID. Compile-fails before T011.
   Commit: `test: cover received message billing`
 
-- [ ] T011 In `server.go`, rename `handleBilling(s *server, msg Msg)` to the exported `HandleReceivedMsgBilling(s Server, msg Msg) error` with the same body (it only uses `s.Billing()`), add a doc comment, and make `channelHandleWrapper` call it. Makes T010 pass; `TestServer` stays green.
+- [X] T011 In `server.go`, rename `handleBilling(s *server, msg Msg)` to the exported `HandleReceivedMsgBilling(s Server, msg Msg) error` with the same body (it only uses `s.Billing()`), add a doc comment, and make `channelHandleWrapper` call it. Makes T010 pass; `TestServer` stays green.
   Commit: `refactor: export received message billing`
 
 - [ ] T012 [P] Add `MercadolivreAppID string` with `help:"the Mercado Livre application ID that notifications must carry; empty keeps /c/ml/receive closed"` and no default to `config.go`. Set `config.MercadolivreAppID = "2069392825111111"` in `handlers.NewTestServer` (`handlers/test.go`), next to the Facebook and WhatsApp secrets.

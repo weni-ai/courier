@@ -302,7 +302,7 @@ Only these paths may change:
   (AC-01, AC-02)
   Commit: `test: cover ML reservation scripts`
 
-- [ ] T021 Create `handlers/mercadolivre/reservation.go` with the key format, `reserve`, `confirm` and `release` as Lua compare-and-set scripts through `runScript`, using the `reservationLeaseDuration` and `reservationDoneTTL` constants. Makes T020 pass.
+- [X] T021 Create `handlers/mercadolivre/reservation.go` with the key format, `reserve`, `confirm` and `release` as Lua compare-and-set scripts through `runScript`, using the `reservationLeaseDuration` and `reservationDoneTTL` constants. Makes T020 pass.
   Commit: `feat: add ML idempotency reservation`
 
 ---

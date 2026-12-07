@@ -1,14 +1,21 @@
 package mercadolivre
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math/rand"
+	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/nyaruka/courier"
 	"github.com/nyaruka/courier/metrics"
+	"github.com/nyaruka/courier/utils"
+	"github.com/nyaruka/gocommon/urns"
+	"github.com/nyaruka/librato"
 	"github.com/sirupsen/logrus"
 )
 
@@ -37,7 +44,14 @@ const (
 	reasonLeaseLost           = "lease_lost"
 	reasonFinishFailed        = "finish_failed"
 	reasonReleaseFailed       = "release_failed"
+	reasonLookupFailed        = "lookup_failed"
+	reasonWriteFailed         = "write_failed"
+	reasonConfirmFailed       = "confirm_failed"
 	reasonNotImplemented      = "not_implemented"
+
+	receivedLogDescription = "Message Received"
+	receivePath            = "/c/ml/receive"
+	metadataKey            = "ml"
 )
 
 var (
@@ -381,8 +395,127 @@ func itemLog(item *queueItem, channel courier.Channel) *logrus.Entry {
 	return logrus.WithFields(fields)
 }
 
-func (h *handler) processPostSale(ctx context.Context, run *itemRun, now time.Time) itemResult {
-	return retried(reasonNotImplemented, nil)
+// fetchResource reads one ML resource, keeps its channel log and maps its status; ok is false when the pipeline
+// must stop with the returned result
+func (h *handler) fetchResource(ctx context.Context, run *itemRun, path string, query url.Values) (*utils.RequestResponse, itemResult, bool) {
+	rr, log, status, err := h.fetch(ctx, run.channel, run.token, path, query)
+	run.addLog(log)
+
+	statusCode := 0
+	if rr != nil {
+		statusCode = rr.StatusCode
+	}
+
+	switch status {
+	case fetchOK:
+		return rr, itemResult{}, true
+	case fetchNotFound:
+		return rr, discarded(reasonResourceNotFound), false
+	case fetchRejected:
+		return rr, dropped(fmt.Sprintf(reasonProviderRejectedFmt, statusCode), err), false
+	}
+	if statusCode == 0 {
+		return rr, retried(reasonProviderUnreachable, err), false
+	}
+	return rr, retried(fmt.Sprintf(reasonProviderStatusFmt, statusCode), err), false
+}
+
+// inboundMsg is what a topic resolved for the message to write
+type inboundMsg struct {
+	urn         urns.URN
+	text        string
+	externalID  string
+	receivedOn  time.Time
+	contactName string
+	attachments []string
+	metadata    map[string]interface{}
+}
+
+// writeInbound writes the message once: the pre-write check on the external ID covers a previous attempt that
+// wrote but could not confirm, and the reservation is confirmed only after the write
+func (h *handler) writeInbound(ctx context.Context, run *itemRun, in inboundMsg) itemResult {
+	_, err := h.Backend().LookupMsgByExternalID(ctx, run.channel, in.externalID)
+	if err == nil {
+		h.confirmReservation(run)
+		return discarded(reasonDuplicate)
+	}
+	if !errors.Is(err, courier.ErrMsgNotFound) {
+		return retried(reasonLookupFailed, err)
+	}
+
+	metadata, err := json.Marshal(map[string]interface{}{metadataKey: in.metadata})
+	if err != nil {
+		return dropped(reasonProviderInvalidBody, err)
+	}
+
+	msg := h.Backend().NewIncomingMsg(run.channel, in.urn, in.text).
+		WithExternalID(in.externalID).
+		WithReceivedOn(in.receivedOn).
+		WithMetadata(metadata)
+	if in.contactName != "" {
+		msg.WithContactName(in.contactName)
+	}
+	for _, attachment := range in.attachments {
+		msg.WithAttachment(attachment)
+	}
+
+	if err := h.Backend().WriteMsg(ctx, msg); err != nil {
+		return retried(reasonWriteFailed, err)
+	}
+
+	h.confirmReservation(run)
+
+	elapsed := time.Since(run.claimedOn)
+	run.addLog(courier.NewChannelLog(receivedLogDescription, run.channel, msg.ID(), http.MethodPost, receivePath,
+		http.StatusOK, run.item.Body, "", elapsed, nil))
+
+	librato.Gauge(fmt.Sprintf("courier.msg_receive_%s", run.channel.ChannelType()), elapsed.Seconds())
+	metrics.SetMsgReceiveByType(run.channel.ChannelType().String(), float64(elapsed)/float64(time.Millisecond))
+	metrics.SetMsgReceiveByUUID(run.channel.UUID().UUID, float64(elapsed)/float64(time.Millisecond))
+
+	if err := courier.HandleReceivedMsgBilling(h.Server(), msg); err != nil {
+		itemLog(run.item, run.channel).WithError(err).Warn("billing message not sent")
+	}
+
+	return itemResult{outcome: outcomeWritten, msg: msg}
+}
+
+// confirmReservation marks the resource as written. A failed confirm is only logged: the pre-write check keeps a
+// redelivery from writing twice.
+func (h *handler) confirmReservation(run *itemRun) {
+	conn := h.queue.pool.Get()
+	defer conn.Close()
+
+	confirmed, err := confirm(conn, run.reservation, run.item.ID, run.item.Lease)
+	if err != nil || !confirmed {
+		log := itemLog(run.item, run.channel).WithField("reason", reasonConfirmFailed)
+		if err != nil {
+			log = log.WithError(err)
+		}
+		log.Warn("reservation not confirmed")
+	}
+	run.reservation = ""
+}
+
+// parseReceivedOn is the ML timestamp when it parses, else now
+func parseReceivedOn(value string, now time.Time) time.Time {
+	if receivedOn, err := time.Parse(time.RFC3339, value); err == nil {
+		return receivedOn.UTC()
+	}
+	return now.UTC()
+}
+
+func nullable(value string) interface{} {
+	if value == "" {
+		return nil
+	}
+	return value
+}
+
+func decodeJSON(body []byte, v interface{}) error {
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
+	return decoder.Decode(v)
 }
 
 func (h *handler) processPreSale(ctx context.Context, run *itemRun, now time.Time) itemResult {

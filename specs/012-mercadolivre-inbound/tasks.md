@@ -466,7 +466,7 @@ Only these paths may change:
   (AC-01, AC-05, AC-07)
   Commit: `test: cover ML post-sale flow`
 
-- [ ] T037 [PS] Create `handlers/mercadolivre/postsale.go` with `mlMessage`, `parseMLMessage` and `processPostSale`, implementing spec post-sale steps 1 to 5, 7 and 8 (attachments come in T043):
+- [X] T037 [PS] Create `handlers/mercadolivre/postsale.go` with `mlMessage`, `parseMLMessage` and `processPostSale`, implementing spec post-sale steps 1 to 5, 7 and 8 (attachments come in T043):
   - `GET /messages/{id}` with `tag=post_sale&mark_as_read=false`;
   - the discards in order, then the pack and orders rules, `GET /packs/{id}` when needed, and `GET /orders/{first}`, where a 206 with `buyer` or `seller` in `X-Content-Missing` → retry `order_partial` (research R5);
   - the seller check, the URN through `urns.NewURNFromParts("mercadolivre", buyerID, "", nickname)`, and the metadata map with every key always present.

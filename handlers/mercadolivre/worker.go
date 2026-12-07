@@ -1,0 +1,339 @@
+package mercadolivre
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math/rand"
+	"time"
+
+	"github.com/nyaruka/courier"
+	"github.com/nyaruka/courier/metrics"
+	"github.com/sirupsen/logrus"
+)
+
+const (
+	outcomeWritten    = "written"
+	outcomeDiscarded  = "discarded"
+	outcomeDropped    = "dropped"
+	outcomeRetry      = "retry"
+	outcomeDeadLetter = "dead_letter"
+
+	reasonInvalidPayload      = "invalid_payload"
+	reasonChannelNotFound     = "channel_not_found"
+	reasonChannelLookupFailed = "channel_lookup_failed"
+	reasonOAuthStatusPrefix   = "oauth_status_"
+	reasonOAuthStatusMissing  = "oauth_status_missing"
+	reasonPostSaleDisabled    = "post_sale_disabled"
+	reasonPreSaleDisabled     = "pre_sale_disabled"
+	reasonDuplicate           = "duplicate"
+	reasonBusy                = "busy"
+	reasonReservationFailed   = "reservation_failed"
+	reasonTokenExpired        = "token_expired"
+	reasonConfigInvalid       = "config_invalid"
+	reasonPanic               = "panic"
+	reasonUnknownVersion      = "unknown_version"
+	reasonItemMissing         = "item_missing"
+	reasonLeaseLost           = "lease_lost"
+	reasonFinishFailed        = "finish_failed"
+	reasonReleaseFailed       = "release_failed"
+	reasonNotImplemented      = "not_implemented"
+)
+
+var (
+	errEmptyAccessToken = errors.New("access_token is empty")
+	errInvalidExpiresAt = errors.New("expires_at is not RFC 3339")
+)
+
+// itemResult is how the pipeline ended for one item
+type itemResult struct {
+	outcome string
+	reason  string
+	delay   time.Duration
+	err     error
+	msg     courier.Msg
+	logs    []*courier.ChannelLog
+	channel courier.Channel
+}
+
+func discarded(reason string) itemResult {
+	return itemResult{outcome: outcomeDiscarded, reason: reason}
+}
+
+func dropped(reason string, err error) itemResult {
+	return itemResult{outcome: outcomeDropped, reason: reason, err: err}
+}
+
+func retried(reason string, err error) itemResult {
+	return itemResult{outcome: outcomeRetry, reason: reason, err: err}
+}
+
+func retriedAfter(reason string, delay time.Duration) itemResult {
+	return itemResult{outcome: outcomeRetry, reason: reason, delay: delay}
+}
+
+// itemRun is the state of one item through the pipeline. It lives outside the result so that a panic keeps the
+// channel, the channel logs and the reservation to release.
+type itemRun struct {
+	item         *queueItem
+	notification *notification
+	resourceID   string
+	channel      courier.Channel
+	token        string
+	reservation  string
+	claimedOn    time.Time
+	logs         []*courier.ChannelLog
+}
+
+func (r *itemRun) addLog(log *courier.ChannelLog) {
+	if log != nil {
+		r.logs = append(r.logs, log)
+	}
+}
+
+// processNext claims one due item, processes it and finishes it. It returns false when nothing was due.
+func (h *handler) processNext(ctx context.Context, now time.Time) (bool, error) {
+	claimedOn := time.Now()
+	item, status, err := h.queue.claim(now)
+	if err != nil {
+		return false, err
+	}
+
+	switch status {
+	case claimNone:
+		return false, nil
+	case claimMissing:
+		itemLog(item, nil).WithField("reason", reasonItemMissing).Warn("inbound item missing")
+		return true, nil
+	case claimUnknownVersion:
+		itemLog(item, nil).WithField("reason", reasonUnknownVersion).Error("inbound item has an unknown envelope version")
+		return true, nil
+	case claimDead:
+		h.report(item, itemResult{outcome: outcomeDeadLetter, reason: reasonAttemptsExhausted}, claimedOn)
+		return true, nil
+	}
+
+	result := h.processItem(ctx, item, now)
+	result = h.finish(item, result, now)
+	h.writeChannelLogs(item, result)
+	h.report(item, result, claimedOn)
+	return true, nil
+}
+
+// processItem runs the pipeline under the item timeout. A panic is a retry, and every outcome other than a write
+// releases the reservation, so a later notification for the same resource can still enter.
+func (h *handler) processItem(ctx context.Context, item *queueItem, now time.Time) (result itemResult) {
+	ctx, cancel := context.WithTimeout(ctx, itemProcessingTimeout)
+	defer cancel()
+
+	run := &itemRun{item: item, claimedOn: time.Now()}
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			result = retried(reasonPanic, fmt.Errorf("panic: %v", recovered))
+		}
+		if run.reservation != "" && result.outcome != outcomeWritten {
+			h.releaseReservation(run)
+		}
+		result.channel = run.channel
+		result.logs = run.logs
+	}()
+
+	return h.runPipeline(ctx, run, now)
+}
+
+func (h *handler) runPipeline(ctx context.Context, run *itemRun, now time.Time) itemResult {
+	n, err := parseNotification([]byte(run.item.Body))
+	if err != nil {
+		return discarded(reasonInvalidPayload)
+	}
+	resourceID, valid := n.resourceID()
+	if !valid {
+		return discarded(reasonInvalidPayload)
+	}
+	run.notification, run.resourceID = n, resourceID
+
+	channel, err := h.Backend().GetChannelByAddress(ctx, channelType, courier.ChannelAddress(n.UserID))
+	if errors.Is(err, courier.ErrChannelNotFound) || errors.Is(err, courier.ErrChannelWrongType) {
+		return discarded(reasonChannelNotFound)
+	}
+	if err != nil {
+		return retried(reasonChannelLookupFailed, err)
+	}
+	run.channel = channel
+
+	if status := channel.StringConfigForKey(configOAuthStatus, ""); status != oauthStatusActive {
+		return discarded(oauthStatusReason(status))
+	}
+	if n.Topic == topicMessages && !channel.BoolConfigForKey(configPostSaleEnabled, false) {
+		return discarded(reasonPostSaleDisabled)
+	}
+	if n.Topic == topicQuestions && !channel.BoolConfigForKey(configPreSaleEnabled, false) {
+		return discarded(reasonPreSaleDisabled)
+	}
+
+	if result, reserved := h.reserveResource(run); !reserved {
+		return result
+	}
+
+	token, reason, err := checkToken(channel, now)
+	if reason != "" {
+		return retried(reason, err)
+	}
+	run.token = token
+
+	if n.Topic == topicQuestions {
+		return h.processPreSale(ctx, run, now)
+	}
+	return h.processPostSale(ctx, run, now)
+}
+
+func oauthStatusReason(status string) string {
+	if status == "" {
+		return reasonOAuthStatusMissing
+	}
+	return reasonOAuthStatusPrefix + status
+}
+
+func (h *handler) reserveResource(run *itemRun) (itemResult, bool) {
+	key := reservationKey(run.channel.UUID(), run.notification.Topic, run.resourceID)
+
+	conn := h.queue.pool.Get()
+	defer conn.Close()
+
+	result, err := reserve(conn, key, run.item.ID, run.item.Lease)
+	if err != nil {
+		return retried(reasonReservationFailed, err), false
+	}
+	switch result {
+	case reserveDone:
+		return discarded(reasonDuplicate), false
+	case reserveBusy:
+		return retriedAfter(reasonBusy, reservationBusyRetryDelay), false
+	}
+	run.reservation = key
+	return itemResult{}, true
+}
+
+func (h *handler) releaseReservation(run *itemRun) {
+	conn := h.queue.pool.Get()
+	defer conn.Close()
+
+	if _, err := release(conn, run.reservation, run.item.ID, run.item.Lease); err != nil {
+		itemLog(run.item, run.channel).WithField("reason", reasonReleaseFailed).WithError(err).Warn("reservation not released")
+	}
+}
+
+// checkToken returns the access token, or the retry reason when it is missing, unparseable or about to expire.
+// Courier never refreshes the token.
+func checkToken(channel courier.Channel, now time.Time) (string, string, error) {
+	token := channel.StringConfigForKey(configAccessToken, "")
+	if token == "" {
+		return "", reasonConfigInvalid, errEmptyAccessToken
+	}
+	expiresAt, err := time.Parse(time.RFC3339, channel.StringConfigForKey(configExpiresAt, ""))
+	if err != nil {
+		return "", reasonConfigInvalid, errInvalidExpiresAt
+	}
+	if !now.Add(tokenExpirySafetyMargin).Before(expiresAt) {
+		return "", reasonTokenExpired, nil
+	}
+	return token, "", nil
+}
+
+// finish completes or reschedules the item, or moves it to the dead-letter list once its attempts are exhausted
+func (h *handler) finish(item *queueItem, result itemResult, now time.Time) itemResult {
+	var err error
+	if result.outcome == outcomeRetry {
+		if item.Attempts >= maxItemAttempts {
+			result.outcome = outcomeDeadLetter
+			err = h.queue.deadLetter(item, result.reason, now)
+		} else {
+			delay := result.delay
+			if delay == 0 {
+				delay = retryDelay(item.Attempts, rand.Float64())
+			}
+			err = h.queue.reschedule(item, now.Add(delay))
+		}
+	} else {
+		err = h.queue.complete(item)
+	}
+
+	if err == errLeaseLost {
+		itemLog(item, result.channel).WithField("reason", reasonLeaseLost).Warn("inbound item lease lost")
+	} else if err != nil {
+		itemLog(item, result.channel).WithField("reason", reasonFinishFailed).WithError(err).Error("inbound item not finished")
+	}
+	return result
+}
+
+// writeChannelLogs writes the ML call logs once the channel is known, with the message ID when one was written
+func (h *handler) writeChannelLogs(item *queueItem, result itemResult) {
+	if result.channel == nil || len(result.logs) == 0 {
+		return
+	}
+	if result.msg != nil {
+		for _, log := range result.logs {
+			log.MsgID = result.msg.ID()
+		}
+	}
+	if err := h.Backend().WriteChannelLogs(context.Background(), result.logs); err != nil {
+		itemLog(item, result.channel).WithError(err).Warn("channel logs not written")
+	}
+}
+
+// report logs the one entry of the item and counts its outcome
+func (h *handler) report(item *queueItem, result itemResult, claimedOn time.Time) {
+	metrics.IncMLInboundOutcome(result.outcome)
+
+	log := itemLog(item, result.channel).WithFields(logrus.Fields{
+		"outcome":    result.outcome,
+		"reason":     result.reason,
+		"elapsed_ms": float64(time.Since(claimedOn)) / float64(time.Millisecond),
+	})
+	if result.err != nil {
+		log = log.WithError(result.err)
+	}
+
+	switch {
+	case result.outcome == outcomeWritten:
+		log.WithFields(logrus.Fields{
+			"msg_uuid":        result.msg.UUID(),
+			"msg_id":          result.msg.ID(),
+			"msg_attachments": result.msg.Attachments(),
+		}).Info("msg received")
+	case result.outcome == outcomeDiscarded:
+		log.Info("inbound item discarded")
+	case result.outcome == outcomeRetry && result.reason != reasonConfigInvalid:
+		log.Warn("inbound item will be retried")
+	case result.outcome == outcomeRetry:
+		log.Error("inbound item will be retried")
+	case result.outcome == outcomeDropped:
+		log.Error("inbound item dropped")
+	default:
+		log.Error("inbound item moved to the dead-letter list")
+	}
+}
+
+// itemLog carries the fields that correlate an item across attempts; none of them is personal data
+func itemLog(item *queueItem, channel courier.Channel) *logrus.Entry {
+	fields := logrus.Fields{"comp": logComponent, "item_id": item.ID, "attempts": item.Attempts}
+	if n, err := parseNotification([]byte(item.Body)); err == nil {
+		fields["topic"] = n.Topic
+		fields["ml_user_id"] = n.UserID
+		if resourceID, valid := n.resourceID(); valid {
+			fields["ml_resource"] = resourceID
+		}
+	}
+	if channel != nil {
+		fields["channel_uuid"] = channel.UUID().String()
+	}
+	return logrus.WithFields(fields)
+}
+
+func (h *handler) processPostSale(ctx context.Context, run *itemRun, now time.Time) itemResult {
+	return retried(reasonNotImplemented, nil)
+}
+
+func (h *handler) processPreSale(ctx context.Context, run *itemRun, now time.Time) itemResult {
+	return retried(reasonNotImplemented, nil)
+}

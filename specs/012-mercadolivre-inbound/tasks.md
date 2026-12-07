@@ -402,7 +402,7 @@ Only these paths may change:
   - `TestWorkerLogsNoPII`: across the cases above, no entry contains the buyer ID, the token or the text.
   Commit: `test: cover ML worker core outcomes`
 
-- [ ] T031 [WK] Create `handlers/mercadolivre/worker.go` with `processNext` and `processItem`, implementing spec worker steps 1 to 8 and 12:
+- [X] T031 [WK] Create `handlers/mercadolivre/worker.go` with `processNext` and `processItem`, implementing spec worker steps 1 to 8 and 12:
   - claim, `itemProcessingTimeout` and `recover`;
   - re-parse (`invalid_payload`);
   - `GetChannelByAddress` (`errors.Is` with `ErrChannelNotFound` or `ErrChannelWrongType` → discard `channel_not_found`);

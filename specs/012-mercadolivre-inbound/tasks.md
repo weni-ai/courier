@@ -449,7 +449,7 @@ Only these paths may change:
   - malformed JSON → error.
   Commit: `test: cover ML message parsing`
 
-- [ ] T036 [P] [PS] Add to `handlers/mercadolivre/postsale_test.go`. The written message is checked through `MockBackend` (queued messages, `GetLastContactName`), and `metadata.ml` is validated against [contracts/metadata-ml.schema.json](./contracts/metadata-ml.schema.json) through a small `jsonschema`-free assertion of every key and type.
+- [X] T036 [P] [PS] Add to `handlers/mercadolivre/postsale_test.go`. The written message is checked through `MockBackend` (queued messages, `GetLastContactName`), and `metadata.ml` is validated against [contracts/metadata-ml.schema.json](./contracts/metadata-ml.schema.json) through a small `jsonschema`-free assertion of every key and type.
   - `TestPostSaleConcurrentRedelivery`: post `notification_messages.json` 5 times with different `id`/`attempts`. Then run rounds: in each round, 4 goroutines call `processNext(ctx, now)` concurrently until none of them finds a due item; then advance `now` by `reservationBusyRetryDelay + 1 s`. Stop when the queue is empty, failing after 5 rounds. Items that met the reservation while it was held are rescheduled as `busy` and finish as `duplicate` in a later round, so the test does not count outcomes per round. Expect:
     - exactly 1 queued message, with URN `mercadolivre:555666777` (never 3037675074);
     - external ID equal to the ML message ID, text from the fixture, `ReceivedOn` from `message_date.received`, contact name the buyer nickname;

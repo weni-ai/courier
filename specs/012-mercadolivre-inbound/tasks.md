@@ -479,7 +479,7 @@ Only these paths may change:
   Makes T035 and T036 pass.
   Commit: `feat: write ML post-sale messages`
 
-- [ ] T038 [PS] Add `TestWorkerRetries` (table) to `handlers/mercadolivre/worker_test.go`, using the post-sale path. Cases:
+- [X] T038 [PS] Add `TestWorkerRetries` (table) to `handlers/mercadolivre/worker_test.go`, using the post-sale path. Cases:
   - ML 500, 503, 429 and 401 on `/messages`;
   - `/orders` 206 with `X-Content-Missing: buyer` (`order_partial`);
   - a stub delay longer than a test context deadline (pass a context that expires in 100 ms, so there is no 10 s wait);

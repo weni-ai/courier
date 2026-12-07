@@ -439,6 +439,123 @@ func TestInitializeStartsWorkers(t *testing.T) {
 	})
 }
 
+func TestWorkerRetries(t *testing.T) {
+	messagePath := "/messages/" + testMessageID
+	ordersPath := "/orders/" + testPackID
+	failingLookup := func(context.Context, courier.Channel, string) (courier.Msg, error) {
+		return nil, errors.New("connection reset by peer")
+	}
+
+	tcs := []struct {
+		label   string
+		reason  string
+		timeout time.Duration
+		fail    func(w *workerHarness)
+		fix     func(w *workerHarness)
+	}{
+		{label: "messages 500", reason: "provider_status_500", fail: func(w *workerHarness) {
+			w.stub.set(messagePath, stubResponse{status: http.StatusInternalServerError, body: `{}`})
+		}},
+		{label: "messages 503", reason: "provider_status_503", fail: func(w *workerHarness) {
+			w.stub.set(messagePath, stubResponse{status: http.StatusServiceUnavailable, body: `{}`})
+		}},
+		{label: "messages 429", reason: "provider_status_429", fail: func(w *workerHarness) {
+			w.stub.set(messagePath, stubResponse{status: http.StatusTooManyRequests, body: `{}`})
+		}},
+		{label: "messages 401", reason: "provider_status_401", fail: func(w *workerHarness) {
+			w.stub.set(messagePath, stubResponse{status: http.StatusUnauthorized, body: `{}`})
+		}},
+		{label: "partial order", reason: reasonOrderPartial, fail: func(w *workerHarness) {
+			w.stub.set(ordersPath, stubResponse{status: http.StatusPartialContent, file: "order_partial.json", headers: map[string]string{headerContentMissing: "buyer"}})
+		}},
+		{label: "deadline", reason: reasonProviderUnreachable, timeout: 100 * time.Millisecond, fail: func(w *workerHarness) {
+			w.stub.set(messagePath, stubResponse{file: "message_current.json", delay: 2 * time.Second})
+		}},
+		{label: "write error", reason: reasonWriteFailed, fail: func(w *workerHarness) {
+			w.backend.SetErrorOnQueue(true)
+		}, fix: func(w *workerHarness) {
+			w.backend.SetErrorOnQueue(false)
+		}},
+		{label: "lookup error", reason: reasonLookupFailed, fail: func(w *workerHarness) {
+			w.backend.lookupMsgByExternalID = failingLookup
+		}, fix: func(w *workerHarness) {
+			w.backend.lookupMsgByExternalID = nil
+		}},
+	}
+
+	for _, tc := range tcs {
+		t.Run(tc.label, func(t *testing.T) {
+			w := newWorkerHarness(t, newMLChannel(nil), nil)
+			tc.fail(w)
+			id := w.post(fixture(t, notificationMessagesFile))
+
+			ctx := context.Background()
+			if tc.timeout > 0 {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, tc.timeout)
+				defer cancel()
+			}
+			now := time.Now()
+			processed, err := w.h.processNext(ctx, now)
+			require.NoError(t, err)
+			assert.True(t, processed)
+
+			w.assertOutcome(id, outcomeRetry, tc.reason, logrus.WarnLevel)
+			assert.Zero(t, w.backend.LenQueuedMsgs())
+			w.assertRescheduled(id, 1, now)
+			assert.Empty(t, w.reservationKeys(), "the reservation must be released")
+			w.assertNoPII()
+
+			if tc.fix != nil {
+				tc.fix(w)
+			} else {
+				w.stub.set(messagePath, stubResponse{file: "message_current.json"})
+				w.stub.set(ordersPath, stubResponse{file: "order.json"})
+			}
+			due := time.Unix(0, pendingScore(t, w.conn, id)*int64(time.Millisecond))
+			assert.True(t, w.process(due))
+			w.assertOutcome(id, outcomeWritten, "", logrus.InfoLevel)
+			assert.Equal(t, 1, w.backend.LenQueuedMsgs())
+			assert.Empty(t, w.itemIDs())
+		})
+	}
+}
+
+func TestWorkerConfirmFailure(t *testing.T) {
+	w := newWorkerHarness(t, newMLChannel(nil), nil)
+	w.backend.writeMsg = func(ctx context.Context, msg courier.Msg) error {
+		if err := w.backend.MockBackend.WriteMsg(ctx, msg); err != nil {
+			return err
+		}
+		w.backend.AddMsgByExternalID(msg)
+		_, err := w.conn.Do("SET", messageReservationKey(), reservationValue("another-item", "another-lease"), "PX", 60000)
+		return err
+	}
+	id := w.post(fixture(t, notificationMessagesFile))
+
+	assert.True(t, w.process(time.Now()))
+	w.assertOutcome(id, outcomeWritten, "", logrus.InfoLevel)
+	assert.Equal(t, 1, w.backend.LenQueuedMsgs())
+	assertItemGone(t, w.conn, id)
+
+	warned := false
+	for _, entry := range w.logs.Entries() {
+		if entry.Data["item_id"] == id && entry.Data["reason"] == reasonConfirmFailed && entry.Level == logrus.WarnLevel {
+			warned = true
+		}
+	}
+	assert.True(t, warned, "a failed confirm must be logged as a warning")
+
+	_, err := w.conn.Do("DEL", messageReservationKey())
+	require.NoError(t, err)
+	w.backend.writeMsg = nil
+	again := w.post(redelivery(t, notificationMessagesFile, 2))
+
+	assert.True(t, w.process(time.Now()))
+	w.assertOutcome(again, outcomeDiscarded, reasonDuplicate, logrus.InfoLevel)
+	assert.Equal(t, 1, w.backend.LenQueuedMsgs())
+}
+
 func TestWorkerLogsNoPII(t *testing.T) {
 	w := newWorkerHarness(t, newMLChannel(map[string]interface{}{configExpiresAt: "not-a-date"}), nil)
 	w.post(fixture(t, notificationMessagesFile))

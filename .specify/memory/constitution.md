@@ -1,39 +1,34 @@
 <!--
 Sync Impact Report:
-- Version change: 2.0.0 → 2.1.0 (MINOR: new principles added and existing guidance
-  materially expanded from the 1.2.0 canonical bases; no principle removed, renumbered
-  or redefined)
+- Version change: 2.1.0 → 2.2.0 (MINOR: Principle I materially expanded with the
+  pull-request size limit added to the canonical root base after release 1.2.0; no
+  principle removed, renumbered or redefined)
 - Modified principles:
-  III. Structured, Privacy-Safe Observability — errors MUST NOT be silently swallowed
-  IX. Never Trust the Client — no interpolation of external input into queries, commands,
-      templates, file paths or outbound URLs; webhook authenticity, expiry and replay
-      checks before side effects with server-fixed algorithms and constant-time comparison;
-      documented exception for providers that offer no signing mechanism
-  X. Fail Gracefully and Predictably — multi-step writes MUST be atomic
-  XII. Stateless, Peak-Sized Services — bounded and indexed queries, no N+1, no OS
-      processes in request handlers, asynchronous bulk work, scoped shared-cache keys
-  XIV. Tests Exercise Flows — real entry point, authorization and persistence layer;
-      refusal paths
-  XV. Explicit Over Clever — the "comments explain why" rule moved to Principle XVII
-      (rule kept, not weakened)
-- Added principles:
-  XVII. Code Clarity and Language
-  XVIII. Proportional Design
-  XIX. Verification Integrity
-  XX. Explicit, Scoped Authorization
-  XXI. Backward-Compatible Data Evolution
+  I. Reviewed Changes on a Protected Main Branch — pull requests MUST stay below 2,000
+     changed lines (additions plus deletions), excluding machine-generated artifacts;
+     larger changes MUST be split into stacked or sequential PRs, each leaving `main`
+     working. Project layer: the repository's machine-generated paths are listed
+     (`go.sum`, `Code generated` Go files, `testdata/` fixtures, Spec Kit tooling under
+     `.specify/` except `memory/`, `.cursor/skills/speckit-*/`,
+     `.cursor/rules/specify-rules.mdc`) with a `git diff --shortstat` measurement
+     command. Title kept because plans in `specs/` cite it.
+- Added principles: none
 - Added sections: none
 - Removed sections: none
-- Other edits: Technology Stack — Prometheus `/c/metrics` listed; Development Workflow —
-  CI service containers framed as the hermetic test harness (Principle XIX)
-- Numbering: existing principles I–XVI keep their numbers because specs in `specs/`
-  cite them by number; new principles are appended.
+- Article-by-article check against `main`: the root base differs from release 1.2.0
+  only in "Version Control and Review"; the backend base is unchanged. Every other
+  article of both bases is already covered by Principles II–XXI.
+- Numbering: principles I–XXI keep their numbers because specs in `specs/` cite them
+  by number.
 - Templates requiring updates:
   ✅ .specify/templates/plan-template.md — Constitution Check defers to this file; no edit required
-  ✅ .specify/presets/vtex-cx-engineering/templates/spec-template.md — no edit required
+  ✅ .specify/presets/vtex-cx-engineering/templates/spec-template.md — unchanged on canonical `main`; no edit required
   ✅ .specify/extensions/vtex-cx-review — reads the `Domains:` provenance line below; no edit required
   ✅ .specify/templates/tasks-template.md — no edit required
 - Follow-up TODOs:
+  TODO(PR_SIZE_CHECK): no CI job measures the PR size limit today; reviewers run the
+    Principle I command by hand. Evaluate adding it to `.github/workflows/ci.yml` in a
+    dedicated change.
   TODO(PRODUCT_SPEC_REPO): the product-spec repository that derived engineering specs inherit
     from is not referenced anywhere in this repo; record it here once known.
   TODO(PEAK_LOAD): no declared peak load exists for Courier (inbound webhooks/s, outbound sends/s);
@@ -51,7 +46,8 @@ Sync Impact Report:
   TODO(WEBHOOK_REPLAY): audit replay/expiry protection of signed webhooks (Principle IX).
 
 Provenance:
-- Source: weni-ai/vtex-cx-engineering-constitutions (main, release 1.2.0)
+- Source: weni-ai/vtex-cx-engineering-constitutions (main @ ac3fddfb4bbe938ef3f989d9af3a3ac3ef1b3db7,
+  2026-12-01: release 1.2.0 plus PR #12 "cap pull request size below 2,000 lines")
 - Bases: base-constitution.md, backend/base-constitution.md
 - Domains: backend
 - Precedence: root > backend > project adaptation
@@ -74,10 +70,42 @@ below applies to all code in this repository.
   (`.github/workflows/ci.yml`).
 - Direct pushes to `main` MUST be blocked via GitHub branch protection, not by
   convention.
+- Pull requests MUST stay below 2,000 changed lines (additions plus deletions),
+  excluding machine-generated artifacts. Larger changes MUST be split into
+  smaller, reviewable pull requests (stacked or sequential), each leaving `main`
+  in a working state (it builds and CI is green).
+- In this repository, only these paths count as machine-generated artifacts:
+  - `go.sum`, written by the Go toolchain (`go.mod` counts);
+  - Go files carrying the standard `// Code generated ... DO NOT EDIT.` header
+    (none exist today; the exclusion applies once one is introduced);
+  - fixture files under `testdata/` directories: today the provider webhook
+    payloads in `handlers/facebookapp/testdata/` (JSON) and the media samples in
+    `handlers/testdata/` (`.webp`). The `_test.go` files that use them count;
+  - Spec Kit tooling written by the `specify` CLI: `.specify/` except
+    `.specify/memory/`, `.cursor/skills/speckit-*/`, and
+    `.cursor/rules/specify-rules.mdc`.
+- Everything else counts, including `specs/`, `.specify/memory/constitution.md`,
+  `backends/rapidpro/schema.sql`, and `WENI-CHANGELOG.md`. The size of a pull
+  request is measured against its base with the command below; a file with a
+  `Code generated` header is subtracted by hand:
+
+```bash
+git diff --shortstat origin/main...HEAD -- . \
+  ':(exclude)go.sum' \
+  ':(glob,exclude)**/testdata/**' \
+  ':(glob,exclude).specify/*' \
+  ':(glob,exclude).specify/[!m]*/**' \
+  ':(glob,exclude).cursor/skills/speckit-*/**' \
+  ':(exclude).cursor/rules/specify-rules.mdc'
+```
 
 **Rationale:** the policy is only real when enforced by the platform, not by
 trust. Peer review and a protected main branch keep history auditable and prevent
-unreviewed changes from reaching production.
+unreviewed changes from reaching production. Keeping pull requests under 2,000
+changed lines preserves both human and automated review quality, avoids silent
+skips from diff-size limits, reduces merge conflicts, and makes regressions
+easier to isolate and revert. Naming the excluded paths keeps the limit
+mechanically checkable instead of leaving "generated" to each reviewer's reading.
 
 ### II. Secrets and Supply Chain
 
@@ -553,4 +581,4 @@ immediately without breaking message traffic.
   this file with rationale (as with the spool and unsigned-provider exceptions)
   — never granted ad hoc.
 
-**Version**: 2.1.0 | **Ratified**: 2026-10-01 | **Last Amended**: 2026-12-01
+**Version**: 2.2.0 | **Ratified**: 2026-10-01 | **Last Amended**: 2026-12-07

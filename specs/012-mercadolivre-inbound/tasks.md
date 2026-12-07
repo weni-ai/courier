@@ -543,7 +543,7 @@ Only these paths may change:
 
 **Independent test**: `go test -p=1 ./handlers/mercadolivre/ -run 'TestPreSale|TestSameBuyerAcrossTopics' -count=1`.
 
-- [ ] T044 [P] [QA] Create `handlers/mercadolivre/presale_test.go`:
+- [X] T044 [P] [QA] Create `handlers/mercadolivre/presale_test.go`:
   - `TestPreSaleConcurrentRedelivery`: 5 posts of `notification_questions.json`, processed with the same rounds as `TestPostSaleConcurrentRedelivery` (4 concurrent `processNext` calls per round, advancing `now` by `reservationBusyRetryDelay + 1 s` between rounds, until the queue is empty). Every non-writer item finishes as `duplicate`. Expect:
     - one message with URN `mercadolivre:555666777` and external ID `13000000000`;
     - `ReceivedOn` from `date_created`, contact name the `user.json` nickname;

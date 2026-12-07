@@ -559,7 +559,7 @@ Only these paths may change:
   (AC-02, AC-05)
   Commit: `test: cover ML pre-sale flow`
 
-- [ ] T045 [P] [QA] Add `TestSameBuyerAcrossTopics` to `handlers/mercadolivre/presale_test.go`: one post-sale and one pre-sale item for buyer 555666777 on one channel → both messages have URN `mercadolivre:555666777` and `MockBackend` holds a single contact for it. (AC-03)
+- [X] T045 [P] [QA] Add `TestSameBuyerAcrossTopics` to `handlers/mercadolivre/presale_test.go`: one post-sale and one pre-sale item for buyer 555666777 on one channel → both messages have URN `mercadolivre:555666777` and `MockBackend` holds a single contact for it. (AC-03)
   Commit: `test: cover same ML buyer across topics`
 
 - [ ] T046 [QA] Create `handlers/mercadolivre/presale.go` with `processPreSale`, implementing spec pre-sale steps 1 to 8:

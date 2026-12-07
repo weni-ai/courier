@@ -1,12 +1,14 @@
 package mercadolivre
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/nyaruka/courier"
 	"github.com/nyaruka/gocommon/urns"
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
@@ -220,6 +222,41 @@ func TestPreSalePII(t *testing.T) {
 			assert.NotContains(t, line, value)
 		}
 	}
+}
+
+func TestSameBuyerAcrossTopics(t *testing.T) {
+	channel := newMLChannel(nil)
+	written := []courier.Msg{}
+	w := newWorkerHarness(t, channel, nil)
+	w.backend.writeMsg = func(ctx context.Context, msg courier.Msg) error {
+		written = append(written, msg)
+		return w.backend.MockBackend.WriteMsg(ctx, msg)
+	}
+	postSale := w.post(fixture(t, notificationMessagesFile))
+	preSale := w.post(fixture(t, notificationQuestionsFile))
+
+	now := time.Now()
+	for w.process(now) {
+	}
+	w.assertOutcome(postSale, outcomeWritten, "", logrus.InfoLevel)
+	w.assertOutcome(preSale, outcomeWritten, "", logrus.InfoLevel)
+
+	require.Len(t, written, 2)
+	byKind := map[string]urns.URN{}
+	for _, msg := range written {
+		metadata := map[string]map[string]interface{}{}
+		require.NoError(t, json.Unmarshal(msg.Metadata(), &metadata))
+		byKind[metadata["ml"]["kind"].(string)] = msg.URN()
+	}
+	require.Len(t, byKind, 2)
+	assert.Equal(t, urns.URN("mercadolivre:"+testBuyerID), byKind[kindPostSale].Identity())
+	assert.Equal(t, byKind[kindPostSale].Identity(), byKind[kindPreSale].Identity())
+
+	postSaleContact, err := w.backend.FindContact(context.Background(), channel, byKind[kindPostSale])
+	require.NoError(t, err)
+	preSaleContact, err := w.backend.FindContact(context.Background(), channel, byKind[kindPreSale])
+	require.NoError(t, err)
+	assert.Equal(t, postSaleContact.UUID(), preSaleContact.UUID(), "both topics must reach a single contact")
 }
 
 func TestPreSaleStateChange(t *testing.T) {

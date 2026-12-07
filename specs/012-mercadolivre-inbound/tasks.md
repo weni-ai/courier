@@ -427,7 +427,7 @@ Only these paths may change:
   Makes T032 pass.
   Commit: `feat: run ML inbound workers`
 
-- [ ] T034 [WK] Make `Initialize` in `handlers/mercadolivre/mercadolivre.go` call `startWorkers()` when `h.startWorkers` is true and `Config().MercadolivreAppID` is set. Add `TestInitializeStartsWorkers` to `handlers/mercadolivre/worker_test.go`, with a handler whose `startWorkers` is true and a test server whose `StopChan()` is closed in `t.Cleanup`:
+- [X] T034 [WK] Make `Initialize` in `handlers/mercadolivre/mercadolivre.go` call `startWorkers()` when `h.startWorkers` is true and `Config().MercadolivreAppID` is set. Add `TestInitializeStartsWorkers` to `handlers/mercadolivre/worker_test.go`, with a handler whose `startWorkers` is true and a test server whose `StopChan()` is closed in `t.Cleanup`:
   - **app ID set**: an item enqueued directly with `h.queue.enqueue` is claimed within 3 s (`attempts` becomes 1, or the item is gone);
   - **app ID empty**: the same item is still in `ml:inbound:items` with `attempts` 0 after 3 s (no claim ever ran).
 

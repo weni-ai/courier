@@ -2,6 +2,7 @@ package mercadolivre
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -385,6 +386,57 @@ func TestWorkerLoop(t *testing.T) {
 	}
 
 	assert.Equal(t, int32(1), atomic.LoadInt32(&gaugeCalls), "only loop 0 samples the pending gauge")
+}
+
+func TestInitializeStartsWorkers(t *testing.T) {
+	start := func(t *testing.T, appID string) *handler {
+		newMLStub(t)
+		backend := newFaultyBackend()
+		backend.AddChannel(newMLChannel(nil))
+		s := handlers.NewTestServer(backend)
+		s.Config().MercadolivreAppID = appID
+
+		h := newTestHandler()
+		h.workersEnabled = true
+		require.NoError(t, h.Initialize(s))
+		t.Cleanup(func() {
+			close(s.StopChan())
+			s.WaitGroup().Wait()
+		})
+		return h
+	}
+
+	// attempts is -1 once the item is gone
+	attempts := func(h *handler, id string) int {
+		conn := h.queue.pool.Get()
+		defer conn.Close()
+		raw, err := redis.Bytes(conn.Do("HGET", itemsKey, id))
+		if err == redis.ErrNil {
+			return -1
+		}
+		item := queueItem{}
+		if err != nil || json.Unmarshal(raw, &item) != nil {
+			return 0
+		}
+		return item.Attempts
+	}
+
+	t.Run("app ID set", func(t *testing.T) {
+		h := start(t, testAppID)
+		id, err := h.queue.enqueue([]byte(fixture(t, notificationMessagesFile)), time.Now())
+		require.NoError(t, err)
+
+		assert.Eventually(t, func() bool { return attempts(h, id) != 0 }, 3*time.Second, 50*time.Millisecond)
+	})
+
+	t.Run("app ID empty", func(t *testing.T) {
+		h := start(t, "")
+		id, err := h.queue.enqueue([]byte(fixture(t, notificationMessagesFile)), time.Now())
+		require.NoError(t, err)
+
+		time.Sleep(3 * time.Second)
+		assert.Equal(t, 0, attempts(h, id), "no claim may run without the app ID")
+	})
 }
 
 func TestWorkerLogsNoPII(t *testing.T) {

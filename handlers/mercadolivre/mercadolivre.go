@@ -102,11 +102,16 @@ func init() {
 	courier.RegisterHandler(newHandler())
 }
 
-// Initialize is called by the engine once everything is loaded
+// Initialize is called by the engine once everything is loaded. Workers start only when the app ID is set, so
+// environments without Mercado Livre do not poll Redis.
 func (h *handler) Initialize(s courier.Server) error {
 	h.SetServer(s)
 	h.queue = &inboundQueue{pool: s.Backend().RedisPool()}
 	s.AddHandlerRoute(h, http.MethodPost, "receive", h.receive)
+
+	if h.workersEnabled && s.Config().MercadolivreAppID != "" {
+		h.startWorkers()
+	}
 	return nil
 }
 

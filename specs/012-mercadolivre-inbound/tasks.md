@@ -263,7 +263,7 @@ Only these paths may change:
 
 **Checkpoint**: `go test -p=1 ./handlers/mercadolivre/ -run 'TestQueue|TestRetryDelay|TestReservation' -count=1` is green against Redis 3.2.4.
 
-- [ ] T018 [P] Create `handlers/mercadolivre/queue_test.go`, using `courier.NewMockBackend().RedisPool()` (DB 0, flushed) and fixed `now` values. Tests:
+- [X] T018 [P] Create `handlers/mercadolivre/queue_test.go`, using `courier.NewMockBackend().RedisPool()` (DB 0, flushed) and fixed `now` values. Tests:
   - `TestQueueEnqueueClaimComplete`: the envelope stored in `ml:inbound:items` has `v` = 1, the raw body, `attempts` 0 and an empty lease. The claim returns it with `attempts` 1 and a lease, and its score becomes `now + 120 s`. A second claim at the same `now` returns nothing. Complete removes it from both keys.
   - `TestQueueClaimOrder`: the item due first is claimed first; an item due in the future is not claimed.
   - `TestQueueFull`: with `maxPendingItems` lowered through a package-level test override, enqueue returns `errQueueFull`.

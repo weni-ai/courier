@@ -13,7 +13,8 @@ How to prove the feature works, from the automated suite to a staging pilot. Wir
   docker run --rm -d --name courier-redis32 -p 6379:6379 redis:3.2.4-alpine
   ```
 
-- The gocommon tag with the `mercadolivre` scheme in the `replace` line of `go.mod` (research R1). Before it exists, a local uncommitted `replace github.com/nyaruka/gocommon => ../gocommon` pointing at the gocommon branch works for development only.
+- The gocommon tag with the `mercadolivre` scheme in the `replace` line of `go.mod` (research R1, released 2026-12-07).
+- Tests run in UTC as in CI (`TZ=UTC`); `TestContactLastSeen` fails under another local time zone. `TestServer` and the `billing` and `templates` packages need RabbitMQ on `localhost:5672`; without it, run the root-package tests of this feature with `-run`.
 
 Redis DB 0 is flushed by `courier.NewMockBackend`, so do not point the tests at a Redis that holds data you need.
 

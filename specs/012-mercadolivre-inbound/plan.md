@@ -11,7 +11,7 @@ A new `ML` handler receives every seller's Mercado Livre notifications on `POST 
 The work splits into two pull requests:
 
 - **Shared fixes**: each with its own test, mergeable on its own.
-- **The handler**: cannot merge until gocommon ships the `mercadolivre` scheme (research R1).
+- **The handler**: cannot merge until gocommon ships the `mercadolivre` scheme (research R1; released 2026-12-07, goflow needs no change).
 
 Phase 0 changed the spec in four places, all recorded under the spec's Clarifications:
 
@@ -203,7 +203,7 @@ Tests come before implementation inside every step, and each step ends with `go 
 
 **Cross-repository coordination**:
 
-- **gocommon** (blocks the merge of PR 2): the scheme `mercadolivre` with a digits-only path, tagged from `v1.18.0-a1-staging` (R1). Mailroom needs the same scheme to read these contacts.
+- **gocommon** (blocks the merge of PR 2): the scheme `mercadolivre` with a digits-only path, tagged on the `v1.18.0-a1-staging` line (R1). Done on 2026-12-07: a staging tag carries only that change. goflow needs no change (R1 outcome). Mailroom needs the same tag to read these contacts.
 - **Flows** 024/025: channel type `ML`, the address uniqueness constraint and the config keys. They must be deployed before any `ML` channel exists; they do not block Courier's deploy.
 - **Mailroom** MR-01/MR-02 (accept `ML`, keep `metadata.ml`) and MR-05 (no Live Desk handoff for `pre_sale`): deployed before any switch is turned on.
 - **RP-04**: token refresh at least 7 minutes ahead, needed before the pilot runs unattended. **RP-05**: switches (or config edited directly for the pilot).

@@ -10,6 +10,21 @@ Each entry resolves an unknown found while filling the Technical Context. R4 and
 - **Decision**: a gocommon change adds `MercadoLivreScheme = "mercadolivre"` to `ValidSchemes`, with path validation `^[0-9]{1,20}$` in `Validate`, on top of the `v1.18.0-a1-staging` commit. It ships as a new tag on that line (the gocommon owners pick the name, for example `v1.18.0-a2-staging`). Courier then changes only the `replace` line. Until the tag exists, a developer can point a local, uncommitted `replace` at a gocommon checkout. Steps that need the scheme cannot merge before the tag exists (Delivery Sequence, step 6).
 - **Rationale**: a tag from the pinned commit brings in nothing except the scheme (Principle XVI). Mailroom and Flows must accept the same scheme, so it belongs in the shared library.
 - **Alternatives considered**: moving to `v1.22.x` pulls in unrelated upstream changes and risks breaking other handlers. Defining the scheme only in Courier is impossible, because validation lives in gocommon and Mailroom reads the same URNs.
+- **Outcome (2026-12-07)**:
+  - **gocommon**: the change landed in `weni-ai/gocommon` as one commit on top of the pinned line, touching only `urns/urns.go` and `urns/urns_test.go`:
+    - `MercadoLivreScheme` in `ValidSchemes`;
+    - the `^[0-9]{1,20}$` case in `Validate`;
+    - `TestMercadoLivreURNs` (valid IDs, display, 20-digit limit, non-digit and empty paths).
+
+    A staging tag on that line carries it. A diff against `v1.18.0-a1-staging` shows only those two files. Courier's `replace` points at that tag, so no local `replace` was needed. `Normalize` (trim only) and `Format` need no change for a numeric path.
+  - **goflow**: no change. It reads every scheme from `urns.ValidSchemes` at runtime:
+    - `@urns.<scheme>` in `flows/urn.go`;
+    - contact search in `contactql/visitor.go`;
+    - the legacy expression context and the editor completion.
+
+    So `@urns.mercadolivre` works as soon as the build's gocommon has the scheme, as happened with `instagram`, `teams` and `webchat`. goflow pins upstream `nyaruka/gocommon v1.15.1` without a `replace`; inside Mailroom, Mailroom's `replace` decides the gocommon version, so goflow needs no bump. Its scheme-listing tests (`flows/contact_test.go`, `flows/runs/run_test.go`) only change if goflow itself moves to that gocommon.
+  - **Not covered by this feature**: `MsgIn` has no generic metadata, so `metadata.ml` is not available as `@input.*` in flows. Mailroom reads `metadata.ml` directly; exposing it to flows would be a separate goflow and Mailroom change.
+  - **Mailroom** must move its gocommon `replace` to the same tag (MR-01) before ML contacts reach flows.
 
 ## R2. ML returns post-sale messages in two shapes
 

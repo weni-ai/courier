@@ -129,19 +129,22 @@ Only these paths may change:
 
 **Purpose**: baseline and the cross-repository dependency.
 
-- [ ] T001 On branch `feat/meli-msgs`, with local Postgres (`courier_test`) and Redis 3.2.4 (`docker run --rm -d -p 6379:6379 redis:3.2.4-alpine`, see [quickstart.md](./quickstart.md)), run `go test -p=1 ./... -count=1` and record that it is green before any change.
+- [X] T001 On branch `feat/meli-msgs`, with local Postgres (`courier_test`) and Redis 3.2.4 (`docker run --rm -d -p 6379:6379 redis:3.2.4-alpine`, see [quickstart.md](./quickstart.md)), run `go test -p=1 ./... -count=1` and record that it is green before any change.
   Commit: **no commit**
+  Result (2026-12-04): green for every package that does not need RabbitMQ, run with `TZ=UTC` as in CI. Locally, `TestServer`, `billing` and `templates` fail only because RabbitMQ is not running, and `TestContactLastSeen` fails outside UTC.
 
-- [ ] T002 In `weni-ai/gocommon`, outside this repository, open a PR from tag `v1.18.0-a1-staging` that:
+- [X] T002 In `weni-ai/gocommon`, outside this repository, open a PR from tag `v1.18.0-a1-staging` that:
   - adds `MercadoLivreScheme string = "mercadolivre"` to `urns/urns.go` and to `ValidSchemes`;
   - validates the path with `^[0-9]{1,20}$` in `URN.Validate`;
   - adds tests.
 
-  Ask the owners for a tag on that line (research R1). Record the tag name in this task when it exists. Nothing in PR 2 can merge before it.
+  Ask the owners for a tag on that line (research R1). Nothing in PR 2 can merge before it.
   Commit: **no commit** (gocommon: `feat: add mercadolivre URN scheme`)
+  Result (2026-12-07): merged and released as a staging tag on that line that changes only `urns/urns.go` and `urns/urns_test.go`. goflow needs no change (research R1 outcome).
 
-- [ ] T003 For development only, point `go.mod` at a local checkout of the T002 branch with `replace github.com/nyaruka/gocommon => ../gocommon`. Never stage this line: before every commit until T049, `git diff --cached go.mod go.sum` must be empty.
+- [X] T003 For development only, point `go.mod` at a local checkout of the T002 branch with `replace github.com/nyaruka/gocommon => ../gocommon`. Never stage this line: before every commit until T049, `git diff --cached go.mod go.sum` must be empty.
   Commit: **no commit**
+  Result: not needed. The T002 tag existed before the handler work, so `go.mod` points at it directly. The bump stays unstaged during PR 1 and is committed by T049, right after T012.
 
 ---
 
@@ -151,7 +154,7 @@ Only these paths may change:
 
 **Checkpoint**: `go test -p=1 ./backends/rapidpro/ . -count=1` is green and the T001 suite is still green.
 
-- [ ] T004 Add `TestChannelByAddressWaiters` to `BackendTestSuite` in `backends/rapidpro/backend_test.go`, using the package-internal `lockLoadChannelByAddress` and `unlockLoadChannelByAddress`:
+- [X] T004 Add `TestChannelByAddressWaiters` to `BackendTestSuite` in `backends/rapidpro/backend_test.go`, using the package-internal `lockLoadChannelByAddress` and `unlockLoadChannelByAddress`:
   - **Uncached release**: lock an unknown address, start 5 goroutines calling `getChannelByAddress(ctx, "ML", addr)`, then unlock without caching. Every call returns within 2 s, `errors.Is(err, courier.ErrChannelNotFound)` is true, and `err.Error()` equals exactly `unable to find channel with type: ML and address: <addr>`.
   - **Cancelled context**: lock the address and call with a context cancelled after 50 ms; the call returns `context.Canceled` within 1 s.
   - **Regression**: a known address still resolves through the waiter path once the loader caches it.
@@ -159,7 +162,7 @@ Only these paths may change:
   It must hang or fail before T005.
   Commit: `test: cover channel address waiter exits`
 
-- [ ] T005 Fix `getChannelByAddress` in `backends/rapidpro/channel.go`:
+- [X] T005 Fix `getChannelByAddress` in `backends/rapidpro/channel.go`:
   - the waiter loop selects on `ctx.Done()` (returning `ctx.Err()`) and on the ticker, and stops the ticker on exit;
   - when the cache is still empty and `getChannelLoadByAddressLock(address)` no longer returns a lock, it leaves the loop and goes through the normal load path;
   - the not-found return uses a small unexported error type whose `Error()` keeps the current text and whose `Unwrap()` returns `courier.ErrChannelNotFound`.
@@ -167,7 +170,7 @@ Only these paths may change:
   No other behaviour changes. Makes T004 pass.
   Commit: `fix: stop channel address waiters on miss`
 
-- [ ] T006 [P] Add `TestLookupMsgByExternalIDNotFound` to `BackendTestSuite` in `backends/rapidpro/backend_test.go`: an unknown external ID on a real channel returns `errors.Is(err, courier.ErrMsgNotFound)` and a nil message. `TestLookupMsgByExternalIDWithJSONBMetadata` stays green.
+- [X] T006 [P] Add `TestLookupMsgByExternalIDNotFound` to `BackendTestSuite` in `backends/rapidpro/backend_test.go`: an unknown external ID on a real channel returns `errors.Is(err, courier.ErrMsgNotFound)` and a nil message. `TestLookupMsgByExternalIDWithJSONBMetadata` stays green.
   Commit: `test: cover missing external id lookup`
 
 - [ ] T007 In `LookupMsgByExternalID` (`backends/rapidpro/backend.go`), map `sql.ErrNoRows` (checked with `errors.Is`) to `courier.ErrMsgNotFound`; other errors pass through. Makes T006 pass. `handlers/email` keeps working (it treats any error as "no parent").
@@ -436,7 +439,7 @@ Only these paths may change:
 
 **Goal**: a buyer message is written once, with the order's buyer, the right pack, `metadata.ml` and billing parity. The ML failure paths of the topic are covered here.
 
-**Independent test**: `go test -p=1 ./handlers/mercadolivre/ -run 'TestPostSale|TestParseMLMessage|TestWorkerRetries|TestWorkerLeaseExpiry|TestWorkerConfirmFailure' -count=1`. It needs the gocommon scheme (T003 locally, T049 to merge).
+**Independent test**: `go test -p=1 ./handlers/mercadolivre/ -run 'TestPostSale|TestParseMLMessage|TestWorkerRetries|TestWorkerLeaseExpiry|TestWorkerConfirmFailure' -count=1`. It needs the gocommon scheme (T049).
 
 - [ ] T035 [P] [PS] Create `handlers/mercadolivre/postsale_test.go` with `TestParseMLMessage` (both shapes, research R2):
   - current shape: ID, text string, `message_date.received`, `message_moderation.status`, `message_resources`, `site_id`, `message_attachments`;
@@ -591,7 +594,7 @@ Only these paths may change:
   Fix in place.
   Commit: `refactor: name remaining ML literals`
 
-- [ ] T049 When the T002 tag exists, replace the local `replace` with `replace github.com/nyaruka/gocommon => github.com/weni-ai/gocommon <tag>` in `go.mod`, run `go mod tidy` and check that `go.sum` changes only for gocommon. Then run `go test -p=1 ./... -count=1`.
+- [ ] T049 Set `replace github.com/nyaruka/gocommon => github.com/weni-ai/gocommon <T002 tag>` in `go.mod`, run `go mod tidy` and check that `go.sum` changes only for gocommon. Then run `go test -p=1 ./... -count=1`. Because the T002 tag already exists, this commit lands right after T012 (PR 1 must not carry it), before Phase 3.
   Commit: `chore: bump gocommon for mercadolivre scheme`
 
 - [ ] T050 Add the `1.84.0` entry at the top of `WENI-CHANGELOG.md`, in the file's existing format. It lists:
@@ -633,7 +636,7 @@ Only these paths may change:
 | 5 Webhook | Phases 3 and 4, T009 (nil-safe log), T012 | |
 | 6 ML client and media | T014 | can run in parallel with Phases 4 and 5 |
 | 7 Worker core | Phases 4, 5 and 6, T005 (waiter fix), T029 | |
-| 8 Post-sale | Phase 7, T007 (`ErrMsgNotFound`), T011 (billing), gocommon scheme (T003 locally) | |
+| 8 Post-sale | Phase 7, T007 (`ErrMsgNotFound`), T011 (billing), gocommon scheme (T049) | |
 | 9 Attachments | Phase 8, T028 | |
 | 10 Pre-sale | Phase 8 (shared write path) | independent of Phase 9 |
 | 11 Polish | Phases 8 to 10; T049 needs the T002 tag | |
@@ -691,8 +694,8 @@ The smallest increment that delivers the feature is **Phases 3 to 8**: webhook, 
 ### Incremental delivery
 
 1. PR 1 (T004 to T013): merge and deploy.
-2. PR 2 is developed in the order of Phases 3 to 10 against the local gocommon `replace`, with each phase checkpoint green.
-3. T049 lands once the gocommon tag exists. Then T050 and T051, and PR 2 merges.
+2. T049 (gocommon bump) is the first commit after PR 1. PR 2 is developed in the order of Phases 3 to 10, with each phase checkpoint green.
+3. Then T050 and T051, and PR 2 merges.
 4. Deploy `1.84.0` with the app ID unset, then follow the plan's Rollout and T052.
 
 ### Notes

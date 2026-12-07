@@ -578,7 +578,7 @@ Only these paths may change:
 
 **Purpose**: the dependency bump, operator docs, the changelog and verification.
 
-- [ ] T047 [P] Create `handlers/mercadolivre/doc.md` in English. It covers:
+- [X] T047 [P] Create `handlers/mercadolivre/doc.md` in English. It covers:
   - the route, the `COURIER_MERCADOLIVRE_APP_ID` behaviour (unset → 503, no workers) and the config keys read from Flows 025;
   - the Redis keys from [contracts/redis-keys.md](./contracts/redis-keys.md);
   - how to inspect `ml:inbound:pending` and `ml:inbound:dead`;

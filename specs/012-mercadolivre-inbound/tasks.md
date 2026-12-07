@@ -562,7 +562,7 @@ Only these paths may change:
 - [X] T045 [P] [QA] Add `TestSameBuyerAcrossTopics` to `handlers/mercadolivre/presale_test.go`: one post-sale and one pre-sale item for buyer 555666777 on one channel → both messages have URN `mercadolivre:555666777` and `MockBackend` holds a single contact for it. (AC-03)
   Commit: `test: cover same ML buyer across topics`
 
-- [ ] T046 [QA] Create `handlers/mercadolivre/presale.go` with `processPreSale`, implementing spec pre-sale steps 1 to 8:
+- [X] T046 [QA] Create `handlers/mercadolivre/presale.go` with `processPreSale`, implementing spec pre-sale steps 1 to 8:
   - `GET /questions/{id}?api_version=4`, the seller check, the status, `hold`, `suspected_spam` and empty-text discards;
   - the buyer from `from.id`, else `buyer_id`;
   - best-effort `GET /users/{id}` (any failure leaves the nickname null, keeps the channel log, never retries);

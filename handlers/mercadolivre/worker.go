@@ -47,7 +47,6 @@ const (
 	reasonLookupFailed        = "lookup_failed"
 	reasonWriteFailed         = "write_failed"
 	reasonConfirmFailed       = "confirm_failed"
-	reasonNotImplemented      = "not_implemented"
 
 	receivedLogDescription = "Message Received"
 	receivePath            = "/c/ml/receive"
@@ -516,8 +515,4 @@ func decodeJSON(body []byte, v interface{}) error {
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.UseNumber()
 	return decoder.Decode(v)
-}
-
-func (h *handler) processPreSale(ctx context.Context, run *itemRun, now time.Time) itemResult {
-	return retried(reasonNotImplemented, nil)
 }

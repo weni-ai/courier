@@ -20,6 +20,11 @@ const (
 	fetchLogErrorDescription = "Fetch ML Resource Error"
 
 	headerContentMissing = "X-Content-Missing"
+	headerAuthorization  = "Authorization"
+	headerAccept         = "Accept"
+	headerUserAgent      = "User-Agent"
+	bearerPrefix         = "Bearer "
+	contentTypeJSON      = "application/json"
 
 	queryTag        = "tag"
 	queryMarkAsRead = "mark_as_read"
@@ -58,8 +63,8 @@ func (h *handler) fetch(ctx context.Context, channel courier.Channel, token, pat
 		log := courier.NewChannelLog(fetchLogErrorDescription, channel, courier.NilMsgID, http.MethodGet, apiBaseURL+path, 0, "", "", 0, err)
 		return nil, log, fetchRejected, err
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Accept", "application/json")
+	req.Header.Set(headerAuthorization, bearerPrefix+token)
+	req.Header.Set(headerAccept, contentTypeJSON)
 
 	rr, err := utils.MakeHTTPRequest(req)
 	log := courier.NewChannelLogFromRR(fetchLogDescription, channel, courier.NilMsgID, redactAuthorization(rr)).WithError(fetchLogErrorDescription, err)

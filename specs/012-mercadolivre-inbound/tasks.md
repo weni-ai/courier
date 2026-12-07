@@ -587,7 +587,7 @@ Only these paths may change:
   - the inherited attachment limitation (no status check in `downloadMediaToS3`).
   Commit: `docs: add Mercado Livre handler notes`
 
-- [ ] T048 Audit `handlers/mercadolivre/*.go` against Principle XV and XVII:
+- [X] T048 Audit `handlers/mercadolivre/*.go` against Principle XV and XVII:
   - no meaningful literal outside the constants;
   - comments only for ML quirks (`from.user_id` is the messaging agent, the pack fallback, the notification `id` changing per redelivery, the 206 header);
   - no commented-out code;

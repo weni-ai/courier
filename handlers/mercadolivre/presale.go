@@ -129,19 +129,15 @@ func (h *handler) processPreSale(ctx context.Context, run *itemRun, now time.Tim
 		externalID:  run.resourceID,
 		receivedOn:  parseReceivedOn(question.DateCreated, now),
 		contactName: nickname,
-		metadata: map[string]interface{}{
-			"kind":                   kindPreSale,
-			"message_id":             nil,
-			"pack_id":                nil,
-			"order_ids":              []string{},
-			"buyer_id":               question.BuyerID,
-			"nickname":               nullable(nickname),
-			"seller_id":              address,
-			"site_id":                nullable(site),
-			"conversation_status":    nil,
-			"conversation_substatus": nil,
-			"item_id":                nullable(question.ItemID),
-			"question_id":            run.resourceID,
+		metadata: mlMetadata{
+			Kind:       kindPreSale,
+			OrderIDs:   []string{},
+			BuyerID:    question.BuyerID,
+			Nickname:   nullable(nickname),
+			SellerID:   address,
+			SiteID:     nullable(site),
+			ItemID:     nullable(question.ItemID),
+			QuestionID: nullable(run.resourceID),
 		},
 	})
 }

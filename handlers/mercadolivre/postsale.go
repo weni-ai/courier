@@ -309,6 +309,7 @@ func (h *handler) processPostSale(ctx context.Context, run *itemRun, now time.Ti
 	if !ok {
 		return result
 	}
+	// ML answers 206 when it could not fill some fields this time, and lists them in X-Content-Missing
 	if rr.StatusCode == http.StatusPartialContent && contentMissing(responseHeader(rr, headerContentMissing), missingContentBuyer, missingContentSeller) {
 		return retried(reasonOrderPartial, nil)
 	}
@@ -334,6 +335,7 @@ func (h *handler) processPostSale(ctx context.Context, run *itemRun, now time.Ti
 		return dropped(reasonProviderInvalidBody, err)
 	}
 
+	// the notification _id changes on every redelivery, so the ML message ID is the external ID
 	return h.writeInbound(ctx, run, inboundMsg{
 		urn:         urn,
 		text:        msg.Text,
@@ -341,19 +343,17 @@ func (h *handler) processPostSale(ctx context.Context, run *itemRun, now time.Ti
 		receivedOn:  parseReceivedOn(msg.ReceivedOn, now),
 		contactName: order.Nickname,
 		attachments: attachments,
-		metadata: map[string]interface{}{
-			"kind":                   kindPostSale,
-			"message_id":             run.resourceID,
-			"pack_id":                packID,
-			"order_ids":              orderIDs,
-			"buyer_id":               order.BuyerID,
-			"nickname":               nullable(order.Nickname),
-			"seller_id":              address,
-			"site_id":                nullable(order.Site),
-			"conversation_status":    nullable(msg.ConversationStatus),
-			"conversation_substatus": nullable(msg.ConversationSubstatus),
-			"item_id":                nil,
-			"question_id":            nil,
+		metadata: mlMetadata{
+			Kind:                  kindPostSale,
+			MessageID:             nullable(run.resourceID),
+			PackID:                nullable(packID),
+			OrderIDs:              orderIDs,
+			BuyerID:               order.BuyerID,
+			Nickname:              nullable(order.Nickname),
+			SellerID:              address,
+			SiteID:                nullable(order.Site),
+			ConversationStatus:    nullable(msg.ConversationStatus),
+			ConversationSubstatus: nullable(msg.ConversationSubstatus),
 		},
 	})
 }

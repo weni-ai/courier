@@ -15,6 +15,9 @@ const (
 	channelType = courier.ChannelType("ML")
 	channelName = "Mercado Livre"
 
+	receiveAction = "receive"
+	receivePath   = "/c/ml/" + receiveAction
+
 	maxNotificationBodyBytes = 16 * 1024
 
 	enqueueRedisTimeout = 200 * time.Millisecond
@@ -107,7 +110,7 @@ func init() {
 func (h *handler) Initialize(s courier.Server) error {
 	h.SetServer(s)
 	h.queue = &inboundQueue{pool: s.Backend().RedisPool()}
-	s.AddHandlerRoute(h, http.MethodPost, "receive", h.receive)
+	s.AddHandlerRoute(h, http.MethodPost, receiveAction, h.receive)
 
 	if h.workersEnabled && s.Config().MercadolivreAppID != "" {
 		h.startWorkers()

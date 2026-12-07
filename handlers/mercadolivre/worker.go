@@ -48,9 +48,8 @@ const (
 	reasonWriteFailed         = "write_failed"
 	reasonConfirmFailed       = "confirm_failed"
 
-	receivedLogDescription = "Message Received"
-	receivePath            = "/c/ml/receive"
-	metadataKey            = "ml"
+	receivedLogDescription  = "Message Received"
+	libratoMsgReceiveFormat = "courier.msg_receive_%s"
 )
 
 var (
@@ -419,6 +418,22 @@ func (h *handler) fetchResource(ctx context.Context, run *itemRun, path string, 
 	return rr, retried(fmt.Sprintf(reasonProviderStatusFmt, statusCode), err), false
 }
 
+// mlMetadata is metadata.ml (contracts/metadata-ml.schema.json): every key is always written, nil as null
+type mlMetadata struct {
+	Kind                  string   `json:"kind"`
+	MessageID             *string  `json:"message_id"`
+	PackID                *string  `json:"pack_id"`
+	OrderIDs              []string `json:"order_ids"`
+	BuyerID               string   `json:"buyer_id"`
+	Nickname              *string  `json:"nickname"`
+	SellerID              string   `json:"seller_id"`
+	SiteID                *string  `json:"site_id"`
+	ConversationStatus    *string  `json:"conversation_status"`
+	ConversationSubstatus *string  `json:"conversation_substatus"`
+	ItemID                *string  `json:"item_id"`
+	QuestionID            *string  `json:"question_id"`
+}
+
 // inboundMsg is what a topic resolved for the message to write
 type inboundMsg struct {
 	urn         urns.URN
@@ -427,7 +442,7 @@ type inboundMsg struct {
 	receivedOn  time.Time
 	contactName string
 	attachments []string
-	metadata    map[string]interface{}
+	metadata    mlMetadata
 }
 
 // writeInbound writes the message once: the pre-write check on the external ID covers a previous attempt that
@@ -442,7 +457,12 @@ func (h *handler) writeInbound(ctx context.Context, run *itemRun, in inboundMsg)
 		return retried(reasonLookupFailed, err)
 	}
 
-	metadata, err := json.Marshal(map[string]interface{}{metadataKey: in.metadata})
+	if in.metadata.OrderIDs == nil {
+		in.metadata.OrderIDs = []string{}
+	}
+	metadata, err := json.Marshal(struct {
+		ML mlMetadata `json:"ml"`
+	}{in.metadata})
 	if err != nil {
 		return dropped(reasonProviderInvalidBody, err)
 	}
@@ -468,7 +488,7 @@ func (h *handler) writeInbound(ctx context.Context, run *itemRun, in inboundMsg)
 	run.addLog(courier.NewChannelLog(receivedLogDescription, run.channel, msg.ID(), http.MethodPost, receivePath,
 		http.StatusOK, run.item.Body, "", elapsed, nil))
 
-	librato.Gauge(fmt.Sprintf("courier.msg_receive_%s", run.channel.ChannelType()), elapsed.Seconds())
+	librato.Gauge(fmt.Sprintf(libratoMsgReceiveFormat, run.channel.ChannelType()), elapsed.Seconds())
 	metrics.SetMsgReceiveByType(run.channel.ChannelType().String(), float64(elapsed)/float64(time.Millisecond))
 	metrics.SetMsgReceiveByUUID(run.channel.UUID().UUID, float64(elapsed)/float64(time.Millisecond))
 
@@ -504,11 +524,12 @@ func parseReceivedOn(value string, now time.Time) time.Time {
 	return now.UTC()
 }
 
-func nullable(value string) interface{} {
+// nullable is nil for an empty value, so it is written as null
+func nullable(value string) *string {
 	if value == "" {
 		return nil
 	}
-	return value
+	return &value
 }
 
 func decodeJSON(body []byte, v interface{}) error {

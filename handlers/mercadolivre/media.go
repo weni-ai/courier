@@ -43,8 +43,8 @@ func (h *handler) BuildDownloadMediaRequest(ctx context.Context, b courier.Backe
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("User-Agent", utils.HTTPUserAgent)
+	req.Header.Set(headerAuthorization, bearerPrefix+token)
+	req.Header.Set(headerUserAgent, utils.HTTPUserAgent)
 	return req, nil
 }
 

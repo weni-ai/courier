@@ -188,3 +188,62 @@ var sendTestCases = []ChannelSendTestCase{
 func TestSending(t *testing.T) {
 	RunChannelSendTestCases(t, testChannels[0], newHandler(), sendTestCases, nil)
 }
+
+const (
+	brChannelUUID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+	brChannelDID  = "+5511987654321"
+)
+
+func newNormalizationServer(t *testing.T, extra ...courier.Channel) (courier.Backend, courier.Server) {
+	t.Helper()
+	mb := courier.NewMockBackend()
+	s := NewTestServer(mb)
+	s.Config().TelephonyResolveToken = resolveToken
+	s.Config().TelephonyDIDNormalization = true
+	br := courier.NewMockChannel(brChannelUUID, "TPH", brChannelDID, "BR", map[string]interface{}{
+		courier.ConfigAuthToken: "secret",
+	})
+	mb.AddChannel(br)
+	for _, ch := range extra {
+		mb.AddChannel(ch)
+	}
+	if err := newHandler().Initialize(s); err != nil {
+		t.Fatalf("Initialize failed: %v", err)
+	}
+	return mb, s
+}
+
+func TestResolveNationalDIDWithFlagOff(t *testing.T) {
+	mb := courier.NewMockBackend()
+	s := NewTestServer(mb)
+	s.Config().TelephonyResolveToken = resolveToken
+	s.Config().TelephonyDIDNormalization = false
+	mb.AddChannel(courier.NewMockChannel(brChannelUUID, "TPH", brChannelDID, "BR", nil))
+	if err := newHandler().Initialize(s); err != nil {
+		t.Fatalf("Initialize failed: %v", err)
+	}
+	response := "channel not found"
+	TestHandlerRequest(t, s, "/c/tph/resolve?did=11987654321", resolveHeaders, "", nil, 400, &response, nil)
+}
+
+func TestResolveNationalDIDWithFlagOn(t *testing.T) {
+	_, s := newNormalizationServer(t)
+	response := brChannelDID
+	TestHandlerRequest(t, s, "/c/tph/resolve?did=11987654321", resolveHeaders, "", nil, 200, &response, nil)
+	response = brChannelUUID
+	TestHandlerRequest(t, s, "/c/tph/resolve?did=%2B11987654321", resolveHeaders, "", nil, 200, &response, nil)
+}
+
+func TestReceiveNationalDIDWithFlagOn(t *testing.T) {
+	_, s := newNormalizationServer(t)
+	body := fmt.Sprintf(receiveMsgTemplate, "11987654321", "+5511987654322", "call-br", "1721567890", "Oi", "turn-br")
+	response := "Message Accepted"
+	TestHandlerRequest(t, s, receiveURL, nil, body, nil, 200, &response, nil)
+}
+
+func TestAmbiguousDIDFailsClosed(t *testing.T) {
+	us := courier.NewMockChannel(channelUUID, "TPH", "+11987654321", "US", nil)
+	_, s := newNormalizationServer(t, us)
+	response := "ambiguous did"
+	TestHandlerRequest(t, s, "/c/tph/resolve?did=11987654321", resolveHeaders, "", nil, 400, &response, nil)
+}

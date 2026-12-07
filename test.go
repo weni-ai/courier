@@ -580,6 +580,20 @@ func (mb *MockBackend) GetChannelByAddress(ctx context.Context, cType ChannelTyp
 	return channel, nil
 }
 
+// GetChannelsByType returns mock channels matching the passed in type.
+func (mb *MockBackend) GetChannelsByType(ctx context.Context, cType ChannelType) ([]Channel, error) {
+	mb.mutex.RLock()
+	defer mb.mutex.RUnlock()
+
+	out := make([]Channel, 0, len(mb.channels))
+	for _, ch := range mb.channels {
+		if cType == AnyChannelType || ch.ChannelType() == cType {
+			out = append(out, ch)
+		}
+	}
+	return out, nil
+}
+
 func (mb *MockBackend) GetChannelByAddressWithRouterToken(ctx context.Context, cType ChannelType, address ChannelAddress, routerToken string) (Channel, error) {
 	channel, found := mb.channelsByAddress[ChannelAddress(routerToken)]
 	if !found {

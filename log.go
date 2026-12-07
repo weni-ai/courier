@@ -51,22 +51,24 @@ func LogChannelEventReceived(r *http.Request, event ChannelEvent) {
 
 // LogRequestIgnored logs that we ignored the passed in request
 func LogRequestIgnored(r *http.Request, channel Channel, details string) {
-	logrus.WithFields(logrus.Fields{
-		"channel_uuid": channel.UUID(),
-		"url":          r.Context().Value(contextRequestURL),
-		"elapsed_ms":   getElapsedMS(r),
-		"details":      details,
-	}).Info("request ignored")
+	requestLog(r, channel, details).Info("request ignored")
 }
 
 // LogRequestHandled logs that we handled the passed in request but didn't create any events
 func LogRequestHandled(r *http.Request, channel Channel, details string) {
-	logrus.WithFields(logrus.Fields{
-		"channel_uuid": channel.UUID(),
-		"url":          r.Context().Value(contextRequestURL),
-		"elapsed_ms":   getElapsedMS(r),
-		"details":      details,
-	}).Info("request handled")
+	requestLog(r, channel, details).Info("request handled")
+}
+
+func requestLog(r *http.Request, channel Channel, details string) *logrus.Entry {
+	log := logrus.WithFields(logrus.Fields{
+		"url":        r.Context().Value(contextRequestURL),
+		"elapsed_ms": getElapsedMS(r),
+		"details":    details,
+	})
+	if channel != nil {
+		log = log.WithField("channel_uuid", channel.UUID())
+	}
+	return log
 }
 
 // LogRequestError logs that errored during parsing (this is logged as an info as it isn't an error on our side)

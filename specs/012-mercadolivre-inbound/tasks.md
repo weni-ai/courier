@@ -179,7 +179,7 @@ Only these paths may change:
 - [X] T008 [P] Create `log_test.go` (package `courier`) with `TestRequestLogsWithNilChannel`, using `github.com/sirupsen/logrus/hooks/test`: `LogRequestIgnored(r, nil, "x")` and `LogRequestHandled(r, nil, "x")` do not panic and emit one entry each, without a `channel_uuid` field, with `details` = `x`. With a `MockChannel`, `channel_uuid` is present. It panics before T009.
   Commit: `test: cover request logs without channel`
 
-- [ ] T009 In `log.go`, make `LogRequestIgnored` and `LogRequestHandled` add `channel_uuid` only when the channel is not nil, as `LogRequestError` already does. Messages and other fields stay the same. Makes T008 pass.
+- [X] T009 In `log.go`, make `LogRequestIgnored` and `LogRequestHandled` add `channel_uuid` only when the channel is not nil, as `LogRequestError` already does. Messages and other fields stay the same. Makes T008 pass.
   Commit: `fix: allow nil channel in request logs`
 
 - [ ] T010 [P] Add `TestHandleReceivedMsgBilling` to `server_test.go`. A fake `billing.Client` records `SendAsync` calls, and `s.SetBilling(fake)` is set on a server built with `NewServer`. `HandleReceivedMsgBilling(s, msg)` on a `MockBackend` incoming message sends one message with routing key `billing.RoutingKeyCreate`, the channel UUID, the channel type and the external ID. Compile-fails before T011.

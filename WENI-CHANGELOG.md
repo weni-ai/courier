@@ -1,3 +1,9 @@
+1.85.0
+----------
+ * feat: gate WhatsApp Cloud conversation routing per channel (wa_conversation_routing_enabled); channels without the key behave as before spec 006 — enable kept numbers before deploying
+ * feat: discard owner state and pending conversation context when a WAC channel is disabled
+ * feat: COURIER_ENABLE_WAC_STANDBY_CONTEXT and COURIER_ENABLE_WAC_SEND_OWNERSHIP_BLOCK now also require wa_conversation_routing_enabled on the channel; with the flag off the behavior stays off everywhere
+
 1.84.0
 ----------
  * feat: implement failure reason handling for template messages

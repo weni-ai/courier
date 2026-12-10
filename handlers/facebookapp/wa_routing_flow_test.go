@@ -12,6 +12,7 @@ import (
 	"github.com/nyaruka/courier"
 	"github.com/nyaruka/courier/handlers"
 	"github.com/nyaruka/gocommon/urns"
+	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -89,6 +90,11 @@ func wacOwnerKeys(t *testing.T, mb *courier.MockBackend, channel courier.Channel
 
 func TestWACRoutingNotEnabled(t *testing.T) {
 	channel := testChannelWACNotEnabled
+	prev := logrus.GetLevel()
+	logrus.SetLevel(logrus.DebugLevel)
+	t.Cleanup(func() { logrus.SetLevel(prev) })
+	hook := handlers.CaptureLogs(t)
+	t.Cleanup(func() { assertWACRoutingNotEnabledLogs(t, hook.Entries()) })
 
 	t.Run("messages write the msg without owner update or summary", func(t *testing.T) {
 		mb, s, _ := newWACRoutingHarness(t, true, true, channel)
@@ -160,6 +166,31 @@ func TestWACRoutingNotEnabled(t *testing.T) {
 		assert.Equal(t, "1", got["ts"])
 		assert.Equal(t, 0, mb.WACRoutingReadCalls())
 	})
+}
+
+func assertWACRoutingNotEnabledLogs(t *testing.T, entries []*logrus.Entry) {
+	t.Helper()
+	assertNoWACOwnershipPII(t, entries)
+	byPath := map[string][]*logrus.Entry{}
+	for _, entry := range wacRoutingEntries(entries, wacRoutingEventNotEnabled) {
+		path, _ := entry.Data["path"].(string)
+		byPath[path] = append(byPath[path], entry)
+	}
+
+	require.Len(t, byPath[wacRoutingPathMessages], 1)
+	assert.Equal(t, logrus.DebugLevel, byPath[wacRoutingPathMessages][0].Level)
+	require.Len(t, byPath[wacRoutingPathSend], 2)
+	for _, entry := range byPath[wacRoutingPathSend] {
+		assert.Equal(t, logrus.DebugLevel, entry.Level)
+		assert.NotEmpty(t, entry.Data["msg_uuid"])
+	}
+	require.Len(t, byPath[wacRoutingPathStandby], 1)
+	assert.Equal(t, logrus.InfoLevel, byPath[wacRoutingPathStandby][0].Level)
+	require.Len(t, byPath[wacRoutingPathHandovers], 3)
+	for _, entry := range byPath[wacRoutingPathHandovers] {
+		assert.Equal(t, logrus.InfoLevel, entry.Level)
+		assert.NotEmpty(t, entry.Data["handover_type"])
+	}
 }
 
 func TestWACRoutingFlagMatrix(t *testing.T) {
@@ -250,6 +281,8 @@ func TestWACRoutingTwoChannels(t *testing.T) {
 func TestWACRoutingDisable(t *testing.T) {
 	disabled, other := testChannelsWAC[0], testChannelWACEnabledOther
 	const owners, pending = 3, 3
+	hook := handlers.CaptureLogs(t)
+	t.Cleanup(func() { assertNoWACOwnershipPII(t, hook.Entries()) })
 
 	newDisabled := func(t *testing.T) (*courier.MockBackend, courier.Server, courier.ChannelHandler) {
 		t.Helper()

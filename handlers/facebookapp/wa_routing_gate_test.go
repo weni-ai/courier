@@ -156,6 +156,8 @@ func TestWACRoutingCleanup(t *testing.T) {
 	ctx := context.Background()
 	disabled, other := testChannelsWAC[0], testChannelWACEnabledOther
 	const owners, pending = 1500, 3
+	allLogs := handlers.CaptureLogs(t)
+	t.Cleanup(func() { assertNoWACOwnershipPII(t, allLogs.Entries()) })
 
 	newDisabled := func(t *testing.T) (*courier.MockBackend, *handler) {
 		t.Helper()

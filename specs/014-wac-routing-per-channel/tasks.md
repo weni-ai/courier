@@ -155,7 +155,7 @@ description: "Task list for the per-channel gate for WhatsApp Conversation Routi
 
 ### Tests for User Story 2 (write first)
 
-- [ ] T021 [US2] Add `TestWACRoutingCleanup` to `handlers/facebookapp/wa_routing_gate_test.go`, calling the gate directly with `SetWACRoutingFresh(testChannelsWAC[0].UUID(), false)`:
+- [X] T021 [US2] Add `TestWACRoutingCleanup` to `handlers/facebookapp/wa_routing_gate_test.go`, calling the gate directly with `SetWACRoutingFresh(testChannelsWAC[0].UUID(), false)`:
   - seed 1,500 owner keys for `testChannelsWAC[0]` (more than one `SCAN COUNT 1000` page) with `seedThreadOwner`, plus 2 owner keys for `testChannelWACEnabledOther`; seed pending rows with `SeedPendingWAConversationHandover` for 3 contacts on each channel;
   - after `enabled` returns `false`: no `wac:thread_owner:{uuid}:*` key remains for the disabled channel; the other channel's keys and pending rows remain (`PendingWAHandover`); the disabled channel's pending rows are gone; `BackendCalls()` has `wac_routing_read` before `wa_handover_delete`; INFO `wac_routing_cleanup` has `owner_keys_deleted = 1500`, `pending_rows_deleted = 3` and a `duration_ms` field;
   - lock key `wac:routing_cleanup:{uuid}` exists with `0 < TTL <= 60`; no entry of this successful cleanup carries `project_uuid` (the lookup runs only on failure);
@@ -166,7 +166,8 @@ description: "Task list for the per-channel gate for WhatsApp Conversation Routi
   - the `wacRoutingDeleteOwnerKeyBatch` seam fails on its first call only and records that batch's keys (1,500 seeded keys, so there is more than one batch) → every seeded key outside the failed batch is gone (do not assert that the failed batch's keys remain: `SCAN` may return a key twice); exactly one ERROR `step = redis`; no `wac_routing_cleanup` summary (spec D14);
   - `SetErrorOnWACRoutingRead(true)` with seeded keys and rows → no `wa_handover_delete`, keys and rows untouched (spec D8).
   Restore seams with `t.Cleanup`.
-- [ ] T022 [US2] Add `TestWACRoutingDisable` to `handlers/facebookapp/wa_routing_flow_test.go` (006 FR-003, NFR-006, Journey 1 scenarios 3 and 8), each subtest on a fresh `MockBackend` with `testChannelsWAC[0]` and `testChannelWACEnabledOther`, seeded owner keys and pending rows on both, flags ON, then `SetWACRoutingFresh(testChannelsWAC[0].UUID(), false)`:
+  Implementation note: the owner keys are seeded with a pipelined helper (`seedWACRoutingState`) instead of 1,500 `seedThreadOwner` calls; the keys have the same shape.
+- [X] T022 [US2] Add `TestWACRoutingDisable` to `handlers/facebookapp/wa_routing_flow_test.go` (006 FR-003, NFR-006, Journey 1 scenarios 3 and 8), each subtest on a fresh `MockBackend` with `testChannelsWAC[0]` and `testChannelWACEnabledOther`, seeded owner keys and pending rows on both, flags ON, then `SetWACRoutingFresh(testChannelsWAC[0].UUID(), false)`:
   - first `field=messages` webhook → `BackendCalls()` order is `wac_routing_read`, `wa_handover_delete`, `msg`; the channel's owner keys and pending rows are gone; the other channel is untouched; no owner key is recreated for the sender;
   - first standby webhook → `ignoring standby webhook`, cleanup done;
   - first `control_passed` with a summary → cleanup done, then the pre-006 summary row (`wa conversation handover persisted`), no owner key, no synthetic message;
@@ -178,7 +179,7 @@ description: "Task list for the per-channel gate for WhatsApp Conversation Routi
 
 ### Implementation for User Story 2
 
-- [ ] T023 [US2] Add the cleanup to `handlers/facebookapp/wa_routing_gate.go` (spec Flow "Cleanup on detected disable"; research R4, R6, R7, R16; spec D2, D9, D13, D14):
+- [X] T023 [US2] Add the cleanup to `handlers/facebookapp/wa_routing_gate.go` (spec Flow "Cleanup on detected disable"; research R4, R6, R7, R16; spec D2, D9, D13, D14):
   - constants: `wacRoutingCleanupLockPrefix = "wac:routing_cleanup"`, `wacRoutingCleanupLockTTL = 60 * time.Second`, `wacRoutingCleanupTimeout = 10 * time.Second`, `wacRoutingCleanupScanCount = 1000`, `wacRoutingProjectLookupTimeout = 2 * time.Second`;
   - every Redis call of the cleanup is bounded by the cleanup context (research R4, Principle X): get the connection with `pool.GetContext(ctx)` (never `pool.Get()`, which waits with no limit on the 8-connection pool) and run each command with `redis.DoWithTimeout(conn, remaining, ...)`, where `remaining` is `time.Until(deadline)` of the context; when `remaining <= 0`, return `context.DeadlineExceeded` without sending the command, because a zero timeout means "no timeout" in redigo. Put this in one small helper (for example `wacRoutingRedisDo(ctx, conn, cmd, args...)`) used by both functions below;
   - `acquireWACRoutingCleanupLock(ctx context.Context, pool *redis.Pool, uuid courier.ChannelUUID) (bool, error)`: `SET wac:routing_cleanup:{uuid} 1 NX EX 60` per the data model ("value `1`, `SET NX EX 60`, never released explicitly"); a nil reply means not acquired;
@@ -189,7 +190,8 @@ description: "Task list for the per-channel gate for WhatsApp Conversation Routi
   - `func (g *wacRoutingGate) cleanup(ctx context.Context, correlation logrus.Fields)`: start time; `cctx, cancel := context.WithTimeout(ctx, wacRoutingCleanupTimeout)`; `wacRoutingCleanupLock(cctx, pool, uuid)` → not acquired: INFO `wac_routing_cleanup_skipped` (`reason=locked`) and return; error: ERROR `wac_routing_cleanup_failed step=lock` and continue; then `g.h.Backend().DeletePendingWAConversationHandovers(cctx, uuid)` → error: ERROR `step=db` and continue to the Redis step; then `wacRoutingDeleteOwnerKeys(cctx, pool, uuid)` → error: ERROR `step=redis`; when both steps succeed, INFO `wac_routing_cleanup` with `owner_keys_deleted`, `pending_rows_deleted`, `duration_ms`. Every line has `event`, `channel_uuid` and the `correlation` fields; ERROR lines add `project_uuid`, `step` and `error`. A failing step never stops a later step that does not depend on its success (spec D14). Comment only the constraint that the DB step must run first because Mailroom consumes pending rows regardless of courier's gate;
   - call `g.cleanup(ctx, correlation)` in `enabled` right after the `wac_routing_disable_detected` log, before memoizing `false`.
   Run T021 and T022 until they pass.
-- [ ] T024 [US2] Run `go test -p=1 ./handlers/facebookapp/` and confirm US1 tests still pass. Commit as `feat: discard WAC routing state on disable` and `test: cover the WAC routing disable transition`
+  Implementation note: `cleanup` also takes the gate's `path`, so its lines carry the same `path` field as the other gate lines.
+- [X] T024 [US2] Run `go test -p=1 ./handlers/facebookapp/` and confirm US1 tests still pass. Commit as `feat: discard WAC routing state on disable` and `test: cover the WAC routing disable transition`
 
 **Checkpoint**: US1 and US2 complete. A disable applies to the first event after it and discards the channel's state.
 

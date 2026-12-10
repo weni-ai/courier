@@ -247,6 +247,122 @@ func TestWACRoutingTwoChannels(t *testing.T) {
 	assert.Equal(t, courier.MsgWired, status.Status())
 }
 
+func TestWACRoutingDisable(t *testing.T) {
+	disabled, other := testChannelsWAC[0], testChannelWACEnabledOther
+	const owners, pending = 3, 3
+
+	newDisabled := func(t *testing.T) (*courier.MockBackend, courier.Server, courier.ChannelHandler) {
+		t.Helper()
+		mb, s, handler := newWACRoutingHarness(t, true, true, disabled, other)
+		seedWACRoutingState(t, mb, disabled, owners, pending)
+		seedWACRoutingState(t, mb, other, owners, pending)
+		seedThreadOwner(t, mb, disabled, wacRoutingContactURN, wacThreadOwnerStateNone, "1")
+		mb.SetWACRoutingFresh(disabled.UUID(), false)
+		return mb, s, handler
+	}
+
+	assertDiscarded := func(t *testing.T, mb *courier.MockBackend) {
+		t.Helper()
+		assert.Empty(t, wacOwnerKeys(t, mb, disabled))
+		assertWACRoutingPending(t, mb, disabled, pending, false)
+		assert.Len(t, wacOwnerKeys(t, mb, other), owners)
+		assertWACRoutingPending(t, mb, other, pending, true)
+	}
+
+	t.Run("first messages webhook discards the state before writing the msg", func(t *testing.T) {
+		mb, s, _ := newDisabled(t)
+		postWACRouting(t, s, disabled, "./testdata/wac/helloWAC.json", 200, "Handled")
+		calls := mb.BackendCalls()
+		read, del, msg := indexOfCall(calls, "wac_routing_read"), indexOfCall(calls, "wa_handover_delete"), indexOfCall(calls, "msg")
+		require.True(t, read >= 0 && del >= 0 && msg >= 0, "calls: %v", calls)
+		assert.Less(t, read, del)
+		assert.Less(t, del, msg)
+		assertDiscarded(t, mb)
+	})
+
+	t.Run("first standby webhook discards the state", func(t *testing.T) {
+		mb, s, _ := newDisabled(t)
+		postWACRouting(t, s, disabled, "./testdata/wac/handoverStandbyContextWAC.json", 200, "ignoring standby webhook")
+		assertDiscarded(t, mb)
+		assert.Empty(t, mb.WAHandoverEvents())
+	})
+
+	t.Run("first control_passed discards the state and keeps the summary", func(t *testing.T) {
+		mb, s, _ := newDisabled(t)
+		postWACRouting(t, s, disabled, "./testdata/wac/handoverSummaryWAC.json", 200, "wa conversation handover persisted")
+		assertDiscarded(t, mb)
+		require.Len(t, mb.WAHandoverEvents(), 1)
+		assert.Equal(t, 0, mb.LenQueuedMsgs())
+	})
+
+	t.Run("first send discards the state and goes out", func(t *testing.T) {
+		mb, _, handler := newDisabled(t)
+		status, hits := sendWACRouting(t, mb, handler, disabled, wacRoutingContactURN, 0, "")
+		assert.Equal(t, 1, hits)
+		assert.Equal(t, courier.MsgWired, status.Status())
+		assertDiscarded(t, mb)
+	})
+
+	t.Run("delete failure still writes the msg", func(t *testing.T) {
+		mb, s, _ := newDisabled(t)
+		mb.SetErrorOnWAPendingDelete(true)
+		hook := handlers.CaptureLogs(t)
+		postWACRouting(t, s, disabled, "./testdata/wac/helloWAC.json", 200, "Handled")
+		assert.Contains(t, mb.BackendCalls(), "msg")
+		assert.Empty(t, wacOwnerKeys(t, mb, disabled))
+
+		failed := wacRoutingEntries(hook.Entries(), wacRoutingEventCleanupFailed)
+		require.Len(t, failed, 1)
+		assert.Equal(t, "db", failed[0].Data["step"])
+		assert.Equal(t, wacRoutingMockProjectUUID, failed[0].Data["project_uuid"])
+		assert.Equal(t, "external_id", failed[0].Data["external_id"])
+	})
+
+	t.Run("owner key failure still writes the msg", func(t *testing.T) {
+		mb, s, _ := newDisabled(t)
+		stubWACRoutingSeam(t, &wacRoutingDeleteOwnerKeys, func(context.Context, *redis.Pool, courier.ChannelUUID) (int, error) {
+			return 0, fmt.Errorf("scan failed")
+		})
+		hook := handlers.CaptureLogs(t)
+		postWACRouting(t, s, disabled, "./testdata/wac/helloWAC.json", 200, "Handled")
+		assert.Contains(t, mb.BackendCalls(), "msg")
+		assertWACRoutingPending(t, mb, disabled, pending, false)
+
+		failed := wacRoutingEntries(hook.Entries(), wacRoutingEventCleanupFailed)
+		require.Len(t, failed, 1)
+		assert.Equal(t, "redis", failed[0].Data["step"])
+		assert.Equal(t, "external_id", failed[0].Data["external_id"])
+		assert.Empty(t, wacRoutingEntries(hook.Entries(), wacRoutingEventCleanup))
+	})
+
+	t.Run("re-enabling starts from a clean state", func(t *testing.T) {
+		mb, s, handler := newDisabled(t)
+		postWACRouting(t, s, disabled, "./testdata/wac/helloWAC.json", 200, "Handled")
+		assertDiscarded(t, mb)
+
+		mb.SetWACRoutingFresh(disabled.UUID(), true)
+		status, hits := sendWACRouting(t, mb, handler, disabled, wacRoutingContactURN, 0, "")
+		assert.Equal(t, 1, hits)
+		assert.Equal(t, courier.MsgWired, status.Status())
+
+		postWACRouting(t, s, disabled, "./testdata/wac/handoverTakenWAC.json", 200, "control_taken recorded")
+		assert.Equal(t, wacThreadOwnerStateNone, threadOwnerHash(t, mb, disabled, wacRoutingContactURN)["state"])
+		status, hits = sendWACRouting(t, mb, handler, disabled, wacRoutingContactURN, 0, "")
+		assert.Equal(t, 0, hits)
+		assert.Equal(t, courier.FailedReasonOtherOwner, status.FailedReason())
+	})
+
+	t.Run("an invalid signature is refused before the gate", func(t *testing.T) {
+		mb, s, _ := newDisabled(t)
+		handlers.TestHandlerRequest(t, s, wacReceiveURL, nil, wacFixtureFor("./testdata/wac/helloWAC.json", string(disabled.ChannelAddress())), nil, 400, nil, addInvalidSignature)
+		assert.Equal(t, 0, mb.WACRoutingReadCalls())
+		assert.NotContains(t, mb.BackendCalls(), "wa_handover_delete")
+		assert.NotContains(t, mb.BackendCalls(), "msg")
+		assert.Len(t, wacOwnerKeys(t, mb, disabled), owners+1)
+		assertWACRoutingPending(t, mb, disabled, pending, true)
+	})
+}
+
 func TestWACRoutingReadCounts(t *testing.T) {
 	webhooks := []struct {
 		label   string

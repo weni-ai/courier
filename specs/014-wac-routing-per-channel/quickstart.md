@@ -10,7 +10,7 @@ How to prove the feature end to end. Behavior details live in [contracts/wac-rou
 ## 1. Backend methods (PR-A)
 
 ```bash
-go test -p=1 ./backends/rapidpro/ -run 'TestBackend' -testify.m 'TestRefreshWACRoutingEnabled|TestDeletePendingWAConversationHandovers'
+go test -p=1 ./backends/rapidpro/ -run 'TestMsgSuite' -testify.m 'TestRefreshWACRoutingEnabled|TestDeletePendingWAConversationHandovers'
 ```
 
 Expected:

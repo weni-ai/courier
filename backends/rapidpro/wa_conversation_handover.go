@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/jmoiron/sqlx"
 	"github.com/nyaruka/courier"
 	"github.com/nyaruka/gocommon/urns"
 	"github.com/nyaruka/null"
@@ -141,6 +142,44 @@ func (b *backend) HasPendingWAConversationHandover(ctx context.Context, channelU
 	var pending bool
 	err := b.db.GetContext(timeout, &pending, hasPendingWAConversationHandoverSQL, channelUUID.String(), string(urn.Identity()))
 	return pending, err
+}
+
+// waHandoverPendingDeleteBatch is the most rows one DELETE statement removes.
+const waHandoverPendingDeleteBatch = 1000
+
+const deletePendingWAConversationHandoversSQL = `
+DELETE FROM wa_conversation_handover
+ WHERE id IN (
+	SELECT h.id
+	  FROM wa_conversation_handover h
+	  JOIN channels_channel ch ON ch.id = h.channel_id
+	 WHERE ch.uuid = $1
+	   AND h.consumed_on IS NULL
+	 LIMIT $2
+)`
+
+// DeletePendingWAConversationHandovers deletes the channel's unconsumed rows in batches and returns how many were deleted
+func (b *backend) DeletePendingWAConversationHandovers(ctx context.Context, channelUUID courier.ChannelUUID) (int64, error) {
+	return deletePendingWAConversationHandovers(ctx, b.db, channelUUID, waHandoverPendingDeleteBatch)
+}
+
+func deletePendingWAConversationHandovers(ctx context.Context, db *sqlx.DB, channelUUID courier.ChannelUUID, batchSize int) (int64, error) {
+	var total int64
+	for ctx.Err() == nil {
+		res, err := db.ExecContext(ctx, deletePendingWAConversationHandoversSQL, channelUUID.String(), batchSize)
+		if err != nil {
+			return total, err
+		}
+		affected, err := res.RowsAffected()
+		if err != nil {
+			return total, err
+		}
+		total += affected
+		if affected < int64(batchSize) {
+			return total, nil
+		}
+	}
+	return total, ctx.Err()
 }
 
 func (b *backend) flushWAConversationHandoverFile(filename string, contents []byte) error {

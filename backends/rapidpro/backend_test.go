@@ -1985,3 +1985,110 @@ func (ts *BackendTestSuite) TestGetProjectUUIDFromChannelUUID() {
 	ts.NoError(err)
 	ts.Equal("9bab7353-561c-42f7-860e-e24c86cfb8e6", projectUUID)
 }
+
+func (ts *BackendTestSuite) insertWACRoutingChannel(id int, uuid, address string, active bool, config interface{}) courier.ChannelUUID {
+	_, err := ts.b.db.Exec(`DELETE FROM channels_channel WHERE uuid = $1`, uuid)
+	ts.NoError(err)
+	_, err = ts.b.db.Exec(`
+		INSERT INTO channels_channel("id", "schemes", "is_active", "created_on", "modified_on", "uuid", "channel_type", "address", "org_id", "country", "role", "config")
+		VALUES($1, '{"whatsapp"}', $2, NOW(), NOW(), $3, 'WAC', $4, 1, 'BR', 'SR', $5)`, id, active, uuid, address, config)
+	ts.NoError(err)
+
+	channelUUID, err := courier.NewChannelUUID(uuid)
+	ts.NoError(err)
+	return channelUUID
+}
+
+func wacRoutingCached(uuid courier.ChannelUUID, address courier.ChannelAddress, routerToken string) (byUUID, byAddress, byRouterToken bool) {
+	cacheMutex.RLock()
+	_, byUUID = channelCache[uuid]
+	cacheMutex.RUnlock()
+
+	cacheByAddressMutex.RLock()
+	_, byAddress = channelByAddressCache[address]
+	cacheByAddressMutex.RUnlock()
+
+	cacheByAddressWithRouterTokenMutex.RLock()
+	_, byRouterToken = channelByAddressWithRouterTokenCache[routerToken]
+	cacheByAddressWithRouterTokenMutex.RUnlock()
+	return
+}
+
+func (ts *BackendTestSuite) TestRefreshWACRoutingEnabled() {
+	ctx := context.Background()
+
+	refresh := func(uuid courier.ChannelUUID, address string) (bool, error) {
+		return ts.b.RefreshWACRoutingEnabled(ctx, courier.NewMockChannel(uuid.String(), "WAC", address, "BR", nil))
+	}
+
+	tcs := []struct {
+		label   string
+		id      int
+		uuid    string
+		address string
+		active  bool
+		config  interface{}
+		want    bool
+	}{
+		{"json true", 9141, "a0140000-0000-4000-8000-000000000001", "5501401", true, `{"wa_conversation_routing_enabled": true}`, true},
+		{"key absent", 9142, "a0140000-0000-4000-8000-000000000002", "5501402", true, `{"auth_token": "a123"}`, false},
+		{"json false", 9143, "a0140000-0000-4000-8000-000000000003", "5501403", true, `{"wa_conversation_routing_enabled": false}`, false},
+		{"json null", 9144, "a0140000-0000-4000-8000-000000000004", "5501404", true, `{"wa_conversation_routing_enabled": null}`, false},
+		{"string true", 9145, "a0140000-0000-4000-8000-000000000005", "5501405", true, `{"wa_conversation_routing_enabled": "true"}`, false},
+		{"null config", 9146, "a0140000-0000-4000-8000-000000000006", "5501406", true, nil, false},
+		{"inactive channel", 9147, "a0140000-0000-4000-8000-000000000007", "5501407", false, `{"wa_conversation_routing_enabled": true}`, false},
+	}
+	for _, tc := range tcs {
+		uuid := ts.insertWACRoutingChannel(tc.id, tc.uuid, tc.address, tc.active, tc.config)
+		enabled, err := refresh(uuid, tc.address)
+		ts.NoError(err, tc.label)
+		ts.Equal(tc.want, enabled, tc.label)
+	}
+
+	unknown, err := courier.NewChannelUUID("a0140000-0000-4000-8000-0000000000ff")
+	ts.NoError(err)
+	enabled, err := refresh(unknown, "5501499")
+	ts.NoError(err)
+	ts.False(enabled)
+
+	invalid := ts.insertWACRoutingChannel(9148, "a0140000-0000-4000-8000-000000000008", "5501408", true, `not json`)
+	enabled, err = refresh(invalid, "5501408")
+	ts.Error(err)
+	ts.False(enabled)
+
+	// a false result evicts the channel from the three local caches, a true result keeps it
+	for _, tc := range []struct {
+		label   string
+		id      int
+		uuid    string
+		address string
+		config  string
+		want    bool
+	}{
+		{"disabled", 9149, "a0140000-0000-4000-8000-000000000009", "5501409", `{"router_token": "tok-014-disabled"}`, false},
+		{"enabled", 9150, "a0140000-0000-4000-8000-000000000010", "5501410", `{"router_token": "tok-014-enabled", "wa_conversation_routing_enabled": true}`, true},
+	} {
+		uuid := ts.insertWACRoutingChannel(tc.id, tc.uuid, tc.address, true, tc.config)
+		address := courier.ChannelAddress(tc.address)
+		token := "tok-014-" + tc.label
+
+		channel, err := ts.b.GetChannel(ctx, courier.AnyChannelType, uuid)
+		ts.NoError(err, tc.label)
+		_, err = ts.b.GetChannelByAddress(ctx, courier.AnyChannelType, address)
+		ts.NoError(err, tc.label)
+		_, err = ts.b.GetChannelByAddressWithRouterToken(ctx, courier.AnyChannelType, address, token)
+		ts.NoError(err, tc.label)
+
+		byUUID, byAddress, byRouterToken := wacRoutingCached(uuid, address, token)
+		ts.True(byUUID && byAddress && byRouterToken, tc.label)
+
+		enabled, err := ts.b.RefreshWACRoutingEnabled(ctx, channel)
+		ts.NoError(err, tc.label)
+		ts.Equal(tc.want, enabled, tc.label)
+
+		byUUID, byAddress, byRouterToken = wacRoutingCached(uuid, address, token)
+		ts.Equal(tc.want, byUUID, tc.label)
+		ts.Equal(tc.want, byAddress, tc.label)
+		ts.Equal(tc.want, byRouterToken, tc.label)
+	}
+}

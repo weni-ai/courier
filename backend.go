@@ -99,6 +99,15 @@ type Backend interface {
 	// non-empty context exists for the channel and URN. It never creates a contact.
 	HasPendingWAConversationHandover(context.Context, ChannelUUID, urns.URN) (bool, error)
 
+	// RefreshWACRoutingEnabled reads wa_conversation_routing_enabled for the channel directly from the
+	// database, bypassing the local channel caches. When the value is false it evicts the channel from
+	// those caches so later lookups reload it. An unknown or inactive channel returns false and no error.
+	RefreshWACRoutingEnabled(ctx context.Context, channel Channel) (bool, error)
+
+	// DeletePendingWAConversationHandovers deletes the channel's wa_conversation_handover rows that
+	// have not been consumed, in bounded batches, and returns how many were deleted.
+	DeletePendingWAConversationHandovers(ctx context.Context, channelUUID ChannelUUID) (int64, error)
+
 	// PopNextOutgoingMsg returns the next message that needs to be sent, callers should call MarkOutgoingMsgComplete with the
 	// returned message when they have dealt with the message (regardless of whether it was sent or not)
 	PopNextOutgoingMsg(context.Context) (Msg, error)

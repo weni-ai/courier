@@ -247,7 +247,7 @@ func TestFailWACSendOnGraph131070RedisWrite(t *testing.T) {
 		Code int `json:"code"`
 	}{Code: wacGraphErrorThreadNotOwned}}
 
-	ok := h.failWACSendOnGraph131070(msg, status, resp)
+	ok := h.failWACSendOnGraph131070(msg, status, resp, true)
 	assert.True(t, ok)
 	assert.Equal(t, courier.MsgFailed, status.Status())
 	assert.Equal(t, courier.FailedReasonOtherOwner, status.FailedReason())

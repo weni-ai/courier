@@ -120,7 +120,7 @@ handlers/facebookapp/
 ├── facebookapp.go                           # gate in processCloudWhatsAppPayload; standby/messages checks; send gate
 ├── wa_handover.go                           # processMessagingHandover takes the gate; WAC checks become WAC && enabled
 ├── wa_thread_owner.go                       # failWACSendOnGraph131070(..., blockOn bool)
-├── wa_thread_owner_test.go                  # direct 131070 test passes blockOn
+├── wa_thread_owner_test.go                  # direct 131070 test passes blockOn; assertNoWACOwnershipPII covers the six routing events
 ├── wa_handover_message_test.go              # handoverMsgChannel gets the key
 └── facebookapp_test.go                      # testChannelsWAC[0] and the standby per-channel dedup channel get the key; testChannelWACNotEnabled; testChannelWACEnabledOther; wacFixtureFor
 ```

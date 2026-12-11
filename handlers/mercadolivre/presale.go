@@ -2,6 +2,7 @@ package mercadolivre
 
 import (
 	"context"
+	"encoding/json"
 	"net/url"
 	"regexp"
 	"strings"
@@ -25,11 +26,13 @@ const (
 
 var itemSiteRegex = regexp.MustCompile(`^([A-Z]{3})[0-9]+$`)
 
-// mlQuestion is what the worker reads from GET /questions/{id}. The asker's phone, email and names are never read.
+// mlQuestion is what the worker and the sender read from GET /questions/{id}. The asker's phone, email and names
+// are never read.
 type mlQuestion struct {
 	SellerID      string
 	Status        string
 	Text          string
+	AnswerText    string
 	ItemID        string
 	DateCreated   string
 	BuyerID       string
@@ -49,7 +52,8 @@ func parseQuestion(body []byte) (*mlQuestion, error) {
 		From          *struct {
 			ID interface{} `json:"id"`
 		} `json:"from"`
-		BuyerID interface{} `json:"buyer_id"`
+		BuyerID interface{}     `json:"buyer_id"`
+		Answer  json.RawMessage `json:"answer"`
 	}{}
 	if err := decodeJSON(body, &raw); err != nil {
 		return nil, err
@@ -64,6 +68,13 @@ func parseQuestion(body []byte) (*mlQuestion, error) {
 		SuspectedSpam: raw.SuspectedSpam,
 	}
 	question.SellerID, _ = decimalString(raw.SellerID)
+	// the answer is only read by the sender, so a malformed one leaves AnswerText empty instead of failing the parse
+	answer := struct {
+		Text string `json:"text"`
+	}{}
+	if len(raw.Answer) > 0 && json.Unmarshal(raw.Answer, &answer) == nil {
+		question.AnswerText = answer.Text
+	}
 
 	if raw.From != nil {
 		if buyerID, _ := decimalString(raw.From.ID); numericIDRegex.MatchString(buyerID) {

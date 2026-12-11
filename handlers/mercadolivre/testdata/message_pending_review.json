@@ -1,0 +1,18 @@
+{
+  "id": "8b2c3d4e5f60718293a4b5c6d7e8f90a",
+  "site_id": "MLB",
+  "from": {
+    "user_id": "123456789"
+  },
+  "to": {
+    "user_id": "3037675074"
+  },
+  "status": "pending_review",
+  "text": "Seu pedido chega amanhã.",
+  "message_moderation": {
+    "status": "pending_review",
+    "reason": "",
+    "source": "online"
+  },
+  "message_attachments": null
+}

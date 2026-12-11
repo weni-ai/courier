@@ -1,0 +1,26 @@
+{
+  "paging": {
+    "limit": 10,
+    "offset": 0,
+    "total": 1
+  },
+  "conversation_status": {
+    "path": "/packs/2000000000000001/sellers/123456789",
+    "status": "blocked",
+    "substatus": "blocked_by_time",
+    "status_date": "2026-12-04T10:15:00.000Z",
+    "status_update_allowed": false,
+    "claim_id": null,
+    "shipping_id": null
+  },
+  "seller_max_message_length": 350,
+  "buyer_max_message_length": 350,
+  "messages": [
+    {
+      "id": "0d5ed2a6c8d14d9f9eb7c35a1f3f1a2b",
+      "site_id": "MLB",
+      "status": "available",
+      "text": "Olá, quando chega meu pedido?"
+    }
+  ]
+}

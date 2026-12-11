@@ -9,7 +9,7 @@ The `ML` handler receives Mercado Livre buyer messages and writes them as inboun
 
 Mercado Livre notifications carry no content, only what to fetch. The webhook validates and queues each notification in Redis and answers at once; workers then resolve the channel, read the content from the ML API with the seller's token and write the message. The contact URN is `mercadolivre:{buyer_id}`, with the buyer's nickname as display and contact name, for both topics.
 
-Sending is not supported: `SendMsg` marks every outgoing message as failed with a channel log.
+It also sends replies: a post-sale reply is published in the originating pack (with its attachments) and a pre-sale reply is published as the question's answer. See [Sending](#sending).
 
 ## Route and configuration
 
@@ -33,11 +33,11 @@ The keys belong to the Flows ML integration, which writes them. Courier only rea
 
 | Key | Use |
 |-----|-----|
-| `access_token` | Bearer token for every ML read and attachment download |
-| `expires_at` | RFC 3339. A token expiring within 2 minutes is not used: the item is retried until Flows refreshes it. Courier never refreshes tokens |
-| `oauth_status` | Anything other than `active` discards the notification |
-| `post_sale_enabled` | Boolean switch for the `messages` topic |
-| `pre_sale_enabled` | Boolean switch for the `questions` topic |
+| `access_token` | Bearer token for every ML read, attachment download, upload and send |
+| `expires_at` | RFC 3339. A token expiring within 2 minutes is not used: the item is retried, or the send is `E`, until Flows refreshes it. Courier never refreshes tokens |
+| `oauth_status` | Anything other than `active` discards the notification and fails the send |
+| `post_sale_enabled` | Boolean switch for the `messages` topic and post-sale replies |
+| `pre_sale_enabled` | Boolean switch for the `questions` topic and pre-sale replies |
 
 The channel address is the seller's ML user ID, which notifications carry as `user_id`.
 
@@ -138,9 +138,79 @@ Other entries carry a `reason` without an outcome:
 
 Webhook logs use `app_id_unset`, `queue_full` and `enqueue_failed` (503), and `application_mismatch`, `topic_out_of_scope`, `action_not_created` and `invalid_resource` (ignored).
 
+## Sending
+
+`SendMsg` publishes a reply synchronously and never returns an error: every result is a classified status with `metadata.ml.send`.
+
+### Context
+
+The reply must carry the `metadata.ml` of the inbound message it answers (Mailroom copies it): `kind` (`post_sale` or `pre_sale`), `pack_id` for post-sale or `question_id` for pre-sale (1 to 20 digits, as a string or a number), and optionally `site_id` (three capital letters). Without it the send makes no ML call and is `F` / `missing_context`.
+
+Before any call the send checks, in order: the context, `oauth_status`, the topic switch, the token, the text and, for post-sale, the attachments. Text is sent as written (never trimmed or truncated); quick replies are not sent.
+
+### Post-sale
+
+1. `GET /messages/packs/{pack_id}/sellers/{seller_id}?mark_as_read=false&tag=post_sale` reads `conversation_status`, `seller_max_message_length` and the site of the pack's messages. The send never marks the conversation as read.
+2. A conversation whose status is not `active` is `F` / `blocked`; a text longer (in characters) than `seller_max_message_length` is `F` / `text_too_long` with `max_length`.
+3. The recipient is the site's messaging agent (`MLB 3037675074`, `MLC 3020819166`, `MLA 3037674934`, `MLM 3037204279`, `MCO 3037204123`, `MLU 3037204685`); the site is `ml.site_id`, else the pack's.
+4. When `conversation_status.path` ends in `/conversations/{type}`, the message goes to `/messages/packs/{pack_id}/sellers/{seller_id}/conversations/{type}?tag=post_sale`, else to `/messages/packs/{pack_id}/sellers/{seller_id}?tag=post_sale`.
+5. Attachments, one at a time and in order: downloaded from Courier's storage (never with the ML token, at most 25 MiB, 25 s), then uploaded with `POST /messages/attachments?site_id={site}&tag=post_sale` (multipart part `file`). The returned IDs go in the message's `attachments`. Accepted types: `image/jpeg`, `image/jpg`, `image/png`, `image/gif`, `image/heif`, `image/heic`, `application/pdf`; at most 25 per message. The first attachment ML cannot take fails the whole message: nothing is posted, and uploads already made expire in ML after 48 hours.
+6. The message POST body is `{"from":{"user_id":"<seller>"},"to":{"user_id":"<agent>"},"text":"...","attachments":[...]}`. A reply with attachments and no text is sent with `"text":""`.
+
+The external ID is the ML message ID the POST returns.
+
+### Pre-sale
+
+1. `GET /questions/{question_id}?api_version=4`. A question of another seller is `F` / `missing_context`.
+2. Only an `UNANSWERED` question is answered. An `ANSWERED` question whose answer has the reply's text (ignoring surrounding whitespace) is the reply published by an earlier attempt: `W` / `sent` / `already_answered`, with no POST. `UNDER_REVIEW` is `E`; any other status is `F` / `blocked`.
+3. Answers longer than 2000 characters are `F` / `text_too_long`.
+4. `POST /answers` with `{"question_id":<number>,"text":"..."}`. No external ID is set: the answer has no ID of its own, and the question ID must not be used (the inbound duplicate check would take the next question for our answer).
+
+Attachments are not sent for pre-sale: a reply with text is answered with its text only and `reason: attachments_not_sent`; a reply without text is `F` / `empty_text`.
+
+### Rate limits and retries
+
+A 429 from any ML call of the send (GET, upload or POST) is retried in the send at most 2 times, waiting about 1 s and then 2 s (with jitter), and never past the sender's deadline; ML did not process a request it answered 429 to. Nothing else is retried inside the send. An `E` status is retried by Mailroom (after 5 and 10 minutes; the third error is final).
+
+A 5xx or timeout on the post-sale message POST is `E` although ML may have published the message: ML takes no idempotency key, so the retry may publish the reply twice. Pre-sale cannot duplicate, thanks to the `already_answered` check.
+
+### `metadata.ml.send`
+
+Merged into the message's metadata (every other key is kept; a previous `send` is replaced). Every key is always written, `null` when not applicable:
+
+| Field | Meaning |
+|-------|---------|
+| `outcome` | `sent`, `pending_moderation` (status `W`); `temporary` (`E`); `blocked`, `text_too_long`, `text_rejected`, `attachment_rejected`, `missing_context` (`F`) |
+| `reason` | detail, below |
+| `http_status` | status of the last call the send made |
+| `conversation_status`, `conversation_substatus` | from the pack GET (post-sale) |
+| `max_length` | limit exceeded, for `text_too_long` |
+| `attachment_index` | 0-based position of the attachment that decided the outcome |
+
+Metadata that is not a JSON object is left untouched; the outcome is then only in the logs.
+
+| Outcome | Reasons |
+|---------|---------|
+| `sent` | null; `already_answered` (pre-sale answer already published); `attachments_not_sent` (pre-sale) |
+| `pending_moderation` | `pending_review` (ML answered 202 and holds the message for moderation; Courier does not follow up) |
+| `blocked` | `oauth_status_<value>`, `oauth_status_missing`, `post_sale_disabled`, `pre_sale_disabled`, `conversation_<status>`, `send_forbidden`, `mediation_in_process`, `fulfillment_not_delivered`, `question_<status>`, `question_status_missing` |
+| `temporary` | `token_expired`, `config_invalid`, `rate_limited`, `provider_status_<code>` (401 or 5xx), `provider_unreachable`, `provider_invalid_body`, `conversation_id_invalid` (409), `attachment_key_invalid` (422 on a message with attachments), `attachment_download_failed`, `question_under_review` |
+| `text_too_long` | `text_too_long` (local check), `provider_text_too_long` (ML's 400) |
+| `text_rejected` | `empty_text` (empty or blank text without attachments), `unsupported_characters`, `provider_rejected_<code>` (any other 4xx of the POST, including ML's undocumented 403 for rejected sequences) |
+| `attachment_rejected` | `attachment_type_unsupported`, `attachment_url_invalid`, `too_many_attachments`, `attachment_too_large`, `attachment_unavailable` (4xx from the storage), `attachment_empty`, `provider_rejected_<code>` (upload refused) |
+| `missing_context` | `ml_metadata_missing`, `ml_kind_invalid`, `pack_id_invalid`, `question_id_invalid`, `resource_not_found` (404), `provider_rejected_<code>` (other 4xx of the read), `seller_mismatch`, `site_unknown`, `invalid_conversation_path` |
+
+Each send logs one entry (`msg sent`) with `comp=mercadolivre`, `channel_uuid`, `msg_id`, `msg_uuid`, `ml_kind`, `ml_resource`, `outcome`, `reason`, `http_status`, `attempts`, `attachments`, `attachment_index` when set, and `elapsed_ms`; never the text, the URN or the token. `missing_context` and `config_invalid` log at error, other `temporary` outcomes at warning, the rest at info.
+
+### Known limitation
+
+ML does not document whether a post-sale message may have empty text. A reply with attachments only is sent with `"text":""`; if ML refuses it, it ends `F` / `text_rejected` / `provider_rejected_400`.
+
 ## Channel logs
 
 Every ML read gets a channel log (`Fetch ML Resource`, or `Fetch ML Resource Error` on failure) with the `Authorization` header replaced by `[REDACTED]`. A written message also gets a `Message Received` log holding the stored notification. Attachment downloads happen inside `WriteMsg`, as for every channel, and have no log of their own.
+
+Each send attaches its logs to the message, one per call (each 429 attempt included): `Fetch ML Resource` for the GETs, `Message Sent` / `Message Send Error` for the message POST and `POST /answers`, `Fetch Attachment` / `Fetch Attachment Error` for each storage download (URL without its query, so the storage signature is not kept, and response headers only) and `Upload ML Attachment` / `Upload ML Attachment Error` for each upload (the body is replaced by the part's filename, type and size). `Authorization` is always `[REDACTED]`.
 
 ## Known limitation
 

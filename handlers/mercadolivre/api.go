@@ -2,7 +2,9 @@ package mercadolivre
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -18,10 +20,13 @@ var apiBaseURL = "https://api.mercadolibre.com"
 const (
 	fetchLogDescription      = "Fetch ML Resource"
 	fetchLogErrorDescription = "Fetch ML Resource Error"
+	sendLogDescription       = "Message Sent"
+	sendLogErrorDescription  = "Message Send Error"
 
 	headerContentMissing = "X-Content-Missing"
 	headerAuthorization  = "Authorization"
 	headerAccept         = "Accept"
+	headerContentType    = "Content-Type"
 	headerUserAgent      = "User-Agent"
 	bearerPrefix         = "Bearer "
 	contentTypeJSON      = "application/json"
@@ -50,24 +55,42 @@ var authorizationHeaderRegex = regexp.MustCompile(`(?mi)^(authorization:)[^\r\n]
 
 // fetch makes one authenticated GET against the ML API. The returned channel log never carries the token.
 func (h *handler) fetch(ctx context.Context, channel courier.Channel, token, path string, query url.Values) (*utils.RequestResponse, *courier.ChannelLog, fetchStatus, error) {
+	return h.call(ctx, channel, courier.NilMsgID, token, http.MethodGet, path, query, nil)
+}
+
+// call makes one authenticated ML request, a GET or a POST with a JSON body. The returned channel log carries the
+// message ID and never the token.
+func (h *handler) call(ctx context.Context, channel courier.Channel, msgID courier.MsgID, token, method, path string, query url.Values, body []byte) (*utils.RequestResponse, *courier.ChannelLog, fetchStatus, error) {
 	ctx, cancel := context.WithTimeout(ctx, mlRequestTimeout)
 	defer cancel()
+
+	description, errorDescription := fetchLogDescription, fetchLogErrorDescription
+	if method != http.MethodGet {
+		description, errorDescription = sendLogDescription, sendLogErrorDescription
+	}
 
 	target := apiBaseURL + path
 	if len(query) > 0 {
 		target += "?" + query.Encode()
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	var reader io.Reader
+	if body != nil {
+		reader = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target, reader)
 	if err != nil {
-		log := courier.NewChannelLog(fetchLogErrorDescription, channel, courier.NilMsgID, http.MethodGet, apiBaseURL+path, 0, "", "", 0, err)
+		log := courier.NewChannelLog(errorDescription, channel, msgID, method, apiBaseURL+path, 0, "", "", 0, err)
 		return nil, log, fetchRejected, err
 	}
 	req.Header.Set(headerAuthorization, bearerPrefix+token)
 	req.Header.Set(headerAccept, contentTypeJSON)
+	if body != nil {
+		req.Header.Set(headerContentType, contentTypeJSON)
+	}
 
 	rr, err := utils.MakeHTTPRequest(req)
-	log := courier.NewChannelLogFromRR(fetchLogDescription, channel, courier.NilMsgID, redactAuthorization(rr)).WithError(fetchLogErrorDescription, err)
+	log := courier.NewChannelLogFromRR(description, channel, msgID, redactAuthorization(rr)).WithError(errorDescription, err)
 
 	return rr, log, classifyStatus(rr, err), err
 }

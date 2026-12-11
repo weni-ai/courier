@@ -1,0 +1,17 @@
+{
+  "id": 13000000000,
+  "seller_id": 123456789,
+  "text": "Tem na cor azul?",
+  "status": "UNDER_REVIEW",
+  "item_id": "MLB1234567890",
+  "date_created": "2026-12-04T10:15:00.000-04:00",
+  "hold": false,
+  "deleted_from_listing": false,
+  "suspected_spam": false,
+  "answer": null,
+  "from": {
+    "id": 555666777
+  },
+  "tags": [],
+  "app_id": null
+}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -33,6 +34,8 @@ const (
 	testPackID      = "2000000000000001"
 	testMessageID   = "0d5ed2a6c8d14d9f9eb7c35a1f3f1a2b"
 	testNickname    = "COMPRADOR_TESTE"
+
+	testStorageSignature = "X-Amz-Signature=storage-signature"
 
 	receiveURL = "/c/ml/receive"
 
@@ -98,6 +101,7 @@ type stubResponse struct {
 	body    string
 	headers map[string]string
 	delay   time.Duration
+	chunked bool
 }
 
 type recordedRequest struct {
@@ -105,16 +109,19 @@ type recordedRequest struct {
 	path   string
 	query  url.Values
 	header http.Header
+	body   []byte
 }
 
-// mlStub serves the ML API from testdata and fails the test on a read that could mark a conversation as read (AC-07)
+// mlStub serves the ML API from testdata and fails the test on a read that could mark a conversation as read or a
+// write without the post-sale tag (AC-07). Paths under /storage/ stand in for Courier's attachment storage.
 type mlStub struct {
 	t      testing.TB
 	server *httptest.Server
 
-	mu       sync.Mutex
-	routes   map[string]stubResponse
-	requests []recordedRequest
+	mu        sync.Mutex
+	routes    map[string]stubResponse
+	sequences map[string][]stubResponse
+	requests  []recordedRequest
 }
 
 func newMLStub(t testing.TB) *mlStub {
@@ -127,6 +134,7 @@ func newMLStub(t testing.TB) *mlStub {
 			"/questions/" + testQuestionID: {file: "question_unanswered.json"},
 			"/users/" + testBuyerID:        {file: "user.json"},
 		},
+		sequences: map[string][]stubResponse{},
 	}
 	stub.server = httptest.NewServer(http.HandlerFunc(stub.serve))
 
@@ -139,10 +147,49 @@ func newMLStub(t testing.TB) *mlStub {
 	return stub
 }
 
+// set serves a GET route by path
 func (s *mlStub) set(path string, response stubResponse) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.routes[path] = response
+}
+
+// setSequence serves the responses in order for a method and path, repeating the last one; it takes precedence over
+// the GET routes
+func (s *mlStub) setSequence(method, path string, responses ...stubResponse) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sequences[method+" "+path] = responses
+}
+
+func (s *mlStub) next(method, path string) (stubResponse, bool) {
+	key := method + " " + path
+	if sequence := s.sequences[key]; len(sequence) > 0 {
+		if len(sequence) > 1 {
+			s.sequences[key] = sequence[1:]
+		}
+		return sequence[0], true
+	}
+	if method == http.MethodGet {
+		route, found := s.routes[path]
+		return route, found
+	}
+	return stubResponse{}, false
+}
+
+func (s *mlStub) requestsTo(method, path string) []recordedRequest {
+	matching := []recordedRequest{}
+	for _, r := range s.recorded() {
+		if r.method == method && r.path == path {
+			matching = append(matching, r)
+		}
+	}
+	return matching
+}
+
+// storageURL is the URL of a file the stub serves as Courier's storage, with a query standing in for its signature
+func (s *mlStub) storageURL(name string) string {
+	return s.server.URL + "/storage/" + name + "?" + testStorageSignature
 }
 
 func (s *mlStub) recorded() []recordedRequest {
@@ -164,12 +211,14 @@ func (s *mlStub) requestPaths() []string {
 }
 
 func (s *mlStub) serve(w http.ResponseWriter, r *http.Request) {
+	requestBody, _ := io.ReadAll(r.Body)
+
 	s.mu.Lock()
-	s.requests = append(s.requests, recordedRequest{method: r.Method, path: r.URL.Path, query: r.URL.Query(), header: r.Header.Clone()})
-	route, found := s.routes[r.URL.Path]
+	s.requests = append(s.requests, recordedRequest{method: r.Method, path: r.URL.Path, query: r.URL.Query(), header: r.Header.Clone(), body: requestBody})
+	route, found := s.next(r.Method, r.URL.Path)
 	s.mu.Unlock()
 
-	s.checkReadParameters(r)
+	s.checkParameters(r)
 
 	if !found {
 		w.Header().Set("Content-Type", "application/json")
@@ -203,11 +252,24 @@ func (s *mlStub) serve(w http.ResponseWriter, r *http.Request) {
 		body = string(content)
 	}
 	w.WriteHeader(status)
+	if route.chunked {
+		w.(http.Flusher).Flush()
+	}
 	w.Write([]byte(body))
 }
 
-func (s *mlStub) checkReadParameters(r *http.Request) {
+func (s *mlStub) checkParameters(r *http.Request) {
 	query := r.URL.Query()
+	if r.Method != http.MethodGet {
+		if strings.HasPrefix(r.URL.Path, "/messages/") && query.Get("tag") != "post_sale" {
+			s.t.Errorf("message write without tag=post_sale: %s %s", r.Method, r.URL.String())
+		}
+		if r.URL.Path == "/messages/attachments" && query.Get("site_id") == "" {
+			s.t.Errorf("attachment upload without site_id: %s", r.URL.String())
+		}
+		return
+	}
+
 	switch {
 	case strings.HasPrefix(r.URL.Path, "/messages/attachments/"):
 		if query.Get("tag") != "post_sale" || query.Get("site_id") == "" {

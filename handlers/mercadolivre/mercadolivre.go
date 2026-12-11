@@ -2,7 +2,6 @@ package mercadolivre
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"time"
 
@@ -59,8 +58,6 @@ const (
 
 	oauthStatusActive = "active"
 
-	sendErrorLogDescription = "Sending Error"
-
 	logComponent = "mercadolivre"
 
 	responseAccepted           = "Accepted"
@@ -84,8 +81,6 @@ var ignoredDetails = map[string]string{
 	reasonActionNotCreated:    "action not created",
 	reasonInvalidResource:     "invalid resource",
 }
-
-var errSendNotSupported = errors.New("sending is not supported for Mercado Livre channels")
 
 type handler struct {
 	handlers.BaseHandler
@@ -198,11 +193,4 @@ func (h *handler) writeUnavailable(ctx context.Context, w http.ResponseWriter, r
 	log.Error("notification not accepted")
 
 	courier.WriteDataResponse(ctx, w, http.StatusServiceUnavailable, responseError, []interface{}{courier.NewErrorData(responseServiceUnavailable)})
-}
-
-// SendMsg fails every message: outbound post-sale messages and pre-sale answers are not supported yet
-func (h *handler) SendMsg(ctx context.Context, msg courier.Msg) (courier.MsgStatus, error) {
-	status := h.Backend().NewMsgStatusForID(msg.Channel(), msg.ID(), courier.MsgFailed)
-	status.AddLog(courier.NewChannelLogFromError(sendErrorLogDescription, msg.Channel(), msg.ID(), 0, errSendNotSupported))
-	return status, nil
 }

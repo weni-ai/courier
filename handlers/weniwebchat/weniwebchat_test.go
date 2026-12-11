@@ -1046,6 +1046,42 @@ var productSendTestCases = []ChannelSendTestCase{
 		SendPrep:       prepareSendMsg,
 		Metadata:       json.RawMessage(`{"products":[{"product":"Products","product_retailer_info":[{"retailer_id":"p-1","name":"Item","price":"10.00","currency":"BRL","image":"https://example.com/item.jpg","description":"An item","seller_id":"seller"}]}],"action":"View","product_carousel":false}`),
 	},
+	{
+		Label:          "Catalog Message with Body Fallback and Escapes (product_list)",
+		Text:           "",
+		URN:            "ext:371298371241",
+		Status:         string(courier.MsgSent),
+		Path:           "/send",
+		Headers:        map[string]string{"Content-type": "application/json"},
+		RequestBody:    `{"type":"message","to":"371298371241","from":"250788383383","message":{"type":"interactive","timestamp":"1616700878","text":"linha 1\n\nlinha 2\n\"oi\" C:\\pasta ç • ã","interactive":{"type":"product_list","header":{"type":"text","text":"Geladeiras \"127V\"\nLinha A\\B"},"footer":{"text":"Condições • 12x\nsem juros"},"action":{"sections":[{"title":"Geladeiras","product_items":[{"product_retailer_id":"gel-1","name":"Geladeira \"Frost\" 380L","price":"2999.90","currency":"BRL","image":"https://example.com/gel.jpg","description":"Linha 1\nC:\\manual ç • ã","seller_id":"seller-001"}]}],"name":"Ver \"opções\""}}},"channel_uuid":"8eb23e93-5ecb-45ba-b726-3b064e0c568c"}`,
+		ResponseStatus: 200,
+		SendPrep:       prepareSendMsg,
+		Metadata:       json.RawMessage(`{"body":"linha 1\n\nlinha 2\n\"oi\" C:\\pasta ç • ã","header_text":"Geladeiras \"127V\"\nLinha A\\B","footer":"Condições \u2022 12x\nsem juros","action":"Ver \"opções\"","products":[{"product":"Geladeiras","product_retailer_info":[{"retailer_id":"gel-1","name":"Geladeira \"Frost\" 380L","price":"2999.90","currency":"BRL","image":"https://example.com/gel.jpg","description":"Linha 1\nC:\\manual ç • ã","seller_id":"seller-001"}]}]}`),
+	},
+	{
+		Label:          "Product Carousel with Body Fallback and Escapes",
+		Text:           "",
+		URN:            "ext:371298371241",
+		Status:         string(courier.MsgSent),
+		Path:           "/send",
+		Headers:        map[string]string{"Content-type": "application/json"},
+		RequestBody:    `{"type":"message","to":"371298371241","from":"250788383383","message":{"type":"interactive","timestamp":"1616700878","text":"linha 1\n\nlinha 2\n\"oi\" C:\\pasta ç • ã","interactive":{"type":"product_carousel","header":{"type":"text","text":"Ofertas \"Top\"\nA\\B"},"footer":{"text":"Válido • hoje\nconfira"},"action":{"product_items":[{"product_retailer_id":"gel-1","name":"Geladeira \"Frost\" 380L","price":"2999.90","currency":"BRL","image":"https://example.com/gel.jpg","description":"Linha 1\nC:\\manual ç • ã","seller_id":"seller-001"}]}}},"channel_uuid":"8eb23e93-5ecb-45ba-b726-3b064e0c568c"}`,
+		ResponseStatus: 200,
+		SendPrep:       prepareSendMsg,
+		Metadata:       json.RawMessage(`{"body":"linha 1\n\nlinha 2\n\"oi\" C:\\pasta ç • ã","header_text":"Ofertas \"Top\"\nA\\B","footer":"Válido \u2022 hoje\nconfira","action":"Ignorado","product_carousel":true,"products":[{"product":"Geladeiras","product_retailer_info":[{"retailer_id":"gel-1","name":"Geladeira \"Frost\" 380L","price":"2999.90","currency":"BRL","image":"https://example.com/gel.jpg","description":"Linha 1\nC:\\manual ç • ã","seller_id":"seller-001"}]}]}`),
+	},
+	{
+		Label:          "Catalog Message with Null and Non-String Metadata Fields",
+		Text:           "",
+		URN:            "ext:371298371241",
+		Status:         string(courier.MsgSent),
+		Path:           "/send",
+		Headers:        map[string]string{"Content-type": "application/json"},
+		RequestBody:    `{"type":"message","to":"371298371241","from":"250788383383","message":{"type":"interactive","timestamp":"1616700878","text":"linha 1\nlinha 2","interactive":{"type":"product_list","action":{"sections":[{"title":"Products","product_items":[{"product_retailer_id":"p-1","name":"Item","price":"10.00","currency":"BRL","image":"https://example.com/item.jpg","description":"An item","seller_id":"seller"}]}]}}},"channel_uuid":"8eb23e93-5ecb-45ba-b726-3b064e0c568c"}`,
+		ResponseStatus: 200,
+		SendPrep:       prepareSendMsg,
+		Metadata:       json.RawMessage(`{"body":"linha 1\nlinha 2","header_text":null,"footer":123,"action":["invalid"],"products":[{"product":"Products","product_retailer_info":[{"retailer_id":"p-1","name":"Item","price":"10.00","currency":"BRL","image":"https://example.com/item.jpg","description":"An item","seller_id":"seller"}]}]}`),
+	},
 }
 
 func TestProductSending(t *testing.T) {
@@ -1181,4 +1217,66 @@ func TestCustomDataLastProductBatchOnly(t *testing.T) {
 	require.NotContains(t, bodies[0], "custom_data")
 	require.Contains(t, bodies[1], "Section-10")
 	require.Contains(t, bodies[1], `"custom_data":{"order_id":"1234567890-01"}`)
+}
+
+func TestProductSendDecodedEscapes(t *testing.T) {
+	const (
+		wantBody        = "linha 1\n\nlinha 2\n\"oi\" C:\\pasta ç • ã"
+		wantHeader      = "Geladeiras \"127V\"\nLinha A\\B"
+		wantFooter      = "Condições • 12x\nsem juros"
+		wantAction      = "Ver \"opções\""
+		wantProductName = "Geladeira \"Frost\" 380L"
+		wantProductDesc = "Linha 1\nC:\\manual ç • ã"
+	)
+
+	tests := []struct {
+		name            string
+		productCarousel bool
+		wantType        string
+	}{
+		{name: "product_list", productCarousel: false, wantType: InteractiveProductListType},
+		{name: "product_carousel", productCarousel: true, wantType: InteractiveProductCarouselType},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			meta := fmt.Sprintf(
+				`{"body":"linha 1\n\nlinha 2\n\"oi\" C:\\pasta ç • ã","header_text":"Geladeiras \"127V\"\nLinha A\\B","footer":"Condições \u2022 12x\nsem juros","action":"Ver \"opções\"","product_carousel":%t,"products":[{"product":"Geladeiras","product_retailer_info":[{"retailer_id":"gel-1","name":"Geladeira \"Frost\" 380L","price":"2999.90","currency":"BRL","image":"https://example.com/gel.jpg","description":"Linha 1\nC:\\manual ç • ã","seller_id":"seller-001"}]}]}`,
+				tt.productCarousel,
+			)
+
+			mb := courier.NewMockBackend()
+			channel := testChannels[0]
+			msg := mb.NewOutgoingMsg(channel, courier.NewMsgID(10), urns.URN("ext:371298371241"), "", false, nil, "", 0, "", "")
+			msg.WithMetadata(json.RawMessage(meta))
+
+			bodies := captureSendBodies(t, msg, channel)
+			require.Len(t, bodies, 1)
+			require.NotContains(t, bodies[0], `\\n`, "raw JSON payload must not double-escape newlines")
+
+			var sent moPayload
+			require.NoError(t, json.Unmarshal([]byte(bodies[0]), &sent))
+			require.Equal(t, wantBody, sent.Message.Text)
+			require.NotNil(t, sent.Message.Interactive)
+			require.Equal(t, tt.wantType, sent.Message.Interactive.Type)
+			require.NotNil(t, sent.Message.Interactive.Header)
+			require.Equal(t, wantHeader, sent.Message.Interactive.Header.Text)
+			require.NotNil(t, sent.Message.Interactive.Footer)
+			require.Equal(t, wantFooter, sent.Message.Interactive.Footer.Text)
+			require.NotNil(t, sent.Message.Interactive.Action)
+
+			var item wwcProductItem
+			if tt.productCarousel {
+				require.Len(t, sent.Message.Interactive.Action.ProductItems, 1)
+				item = sent.Message.Interactive.Action.ProductItems[0]
+			} else {
+				require.Equal(t, wantAction, sent.Message.Interactive.Action.Name)
+				require.Len(t, sent.Message.Interactive.Action.Sections, 1)
+				require.Len(t, sent.Message.Interactive.Action.Sections[0].ProductItems, 1)
+				item = sent.Message.Interactive.Action.Sections[0].ProductItems[0]
+			}
+			require.Equal(t, wantProductName, item.Name)
+			require.Equal(t, wantProductDesc, item.Description)
+		})
+	}
 }

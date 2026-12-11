@@ -1,7 +1,10 @@
 package courier
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -284,6 +287,100 @@ func TestPublishFailedStatusLogsOmitReasonAndContact(t *testing.T) {
 	assert.NotContains(t, line, "5511999999999")
 	assert.NotContains(t, line, "Contact")
 	assert.NotContains(t, line, "hello from agent")
+}
+
+// failedSendHandler fails every send the way a provider 4xx does: MsgFailed with
+// the request error on the channel log.
+type failedSendHandler struct {
+	backend Backend
+	err     error
+	sends   int
+}
+
+func (h *failedSendHandler) Initialize(Server) error   { return nil }
+func (h *failedSendHandler) ChannelType() ChannelType  { return ChannelType("WAC") }
+func (h *failedSendHandler) ChannelName() string       { return "Failed Send Handler" }
+func (h *failedSendHandler) UseChannelRouteUUID() bool { return true }
+
+func (h *failedSendHandler) GetChannel(context.Context, *http.Request) (Channel, error) {
+	return nil, nil
+}
+
+func (h *failedSendHandler) SendMsg(ctx context.Context, msg Msg) (MsgStatus, error) {
+	h.sends++
+	status := h.backend.NewMsgStatusForID(msg.Channel(), msg.ID(), MsgFailed)
+	status.AddLog(NewChannelLogFromError("Message Sent", msg.Channel(), msg.ID(), 0, h.err))
+	return status, nil
+}
+
+// useActiveHandler makes server.SendMsg route the handler's channel type to it
+// for the duration of the test.
+func useActiveHandler(t *testing.T, handler ChannelHandler) {
+	t.Helper()
+	channelType := handler.ChannelType()
+	previous, hadPrevious := activeHandlers[channelType]
+	activeHandlers[channelType] = handler
+	t.Cleanup(func() {
+		if hadPrevious {
+			activeHandlers[channelType] = previous
+		} else {
+			delete(activeHandlers, channelType)
+		}
+	})
+}
+
+func TestSendMessage_TemplateFailurePublishesOneTemplateSend(t *testing.T) {
+	sendErr := errors.New("received non 200 status: 400")
+	templateMetadata := map[string]interface{}{
+		"templating": map[string]interface{}{
+			"template":  map[string]interface{}{"name": "hello", "uuid": "11111111-1111-1111-1111-111111111111"},
+			"language":  "pt_BR",
+			"namespace": "ns",
+		},
+	}
+
+	tcs := []struct {
+		name          string
+		loop          bool
+		expectedSends int
+		reason        string
+	}{
+		{name: "message loop", loop: true, expectedSends: 0, reason: "message loop detected, failing message without send"},
+		{name: "provider failure", loop: false, expectedSends: 1, reason: sendErr.Error()},
+	}
+
+	for _, tc := range tcs {
+		t.Run(tc.name, func(t *testing.T) {
+			mb := &MockBackend{sentMsgs: make(map[MsgID]bool)}
+			mb.SetMsgLoop(tc.loop)
+			handler := &failedSendHandler{backend: mb, err: sendErr}
+			useActiveHandler(t, handler)
+
+			server := NewServer(testConfig(), mb)
+			billingClient := &recordingMsgEventsClient{}
+			templatesClient := &recordingTemplatesClient{}
+			server.SetBilling(billingClient)
+			server.SetTemplates(templatesClient)
+			sender := NewSender(&Foreman{server: server}, 0)
+
+			msg, _ := newTestOutgoingMsg("WAC", templateMetadata)
+			sender.sendMessage(msg)
+
+			assert.Equal(t, tc.expectedSends, handler.sends)
+			assert.Empty(t, billingClient.calls)
+
+			require.Len(t, templatesClient.calls, 1)
+			published := templatesClient.calls[0]
+			assert.Equal(t, templates.RoutingKeySend, published.routingKey)
+			assert.Equal(t, string(MsgFailed), published.msg.Status)
+			assert.Equal(t, "hello", published.msg.TemplateName)
+			require.NotNil(t, published.msg.Metadata)
+			assert.Equal(t, tc.reason, published.msg.Metadata.FailureReason)
+
+			require.Len(t, mb.msgStatuses, 1)
+			assert.Equal(t, MsgFailed, mb.msgStatuses[0].Status())
+		})
+	}
 }
 
 type captureLogHook struct {

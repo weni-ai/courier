@@ -182,6 +182,7 @@ hooks:
     priority: 10
     prompt: Commit after syncing issues?
     description: Auto-commit after tasks-to-issues conversion
+    condition: null
   after_converge:
   - extension: vtex-cx-review
     command: speckit.vtex-cx-review.run

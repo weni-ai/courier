@@ -40,6 +40,7 @@ type MockBackend struct {
 	queueMsgs         []Msg
 	errorOnQueue      bool
 	errorOnWAHandover bool
+	msgLoop           bool
 	backendCalls      []string
 
 	// pendingWAHandovers mirrors unconsumed wa_conversation_handover rows with non-empty context,
@@ -311,7 +312,17 @@ func (mb *MockBackend) ClearMsgSent(ctx context.Context, id MsgID) error {
 
 // IsMsgLoop returns whether the passed in msg is a loop
 func (mb *MockBackend) IsMsgLoop(ctx context.Context, msg Msg) (bool, error) {
-	return false, nil
+	mb.mutex.RLock()
+	defer mb.mutex.RUnlock()
+
+	return mb.msgLoop, nil
+}
+
+// SetMsgLoop makes IsMsgLoop report every msg as a loop (or not).
+func (mb *MockBackend) SetMsgLoop(loop bool) {
+	mb.mutex.Lock()
+	defer mb.mutex.Unlock()
+	mb.msgLoop = loop
 }
 
 // MarkOutgoingMsgComplete marks the passed msg as having been dealt with
@@ -1141,11 +1152,7 @@ func (m *mockMsg) WithAttachments(attachments []string) Msg {
 func (m *mockMsg) Status() MsgStatusValue { return "" }
 
 func (m *mockMsg) Header() string {
-	if m.metadata == nil {
-		return ""
-	}
-	header, _, _, _ := jsonparser.Get(m.metadata, "header")
-	return string(header)
+	return MetadataString(m.metadata, "header")
 }
 
 func (m *mockMsg) IGCommentID() string {
@@ -1173,19 +1180,11 @@ func (m *mockMsg) IGTag() string {
 }
 
 func (m *mockMsg) Body() string {
-	if m.metadata == nil {
-		return ""
-	}
-	body, _, _, _ := jsonparser.Get(m.metadata, "body")
-	return string(body)
+	return MetadataString(m.metadata, "body")
 }
 
 func (m *mockMsg) Footer() string {
-	if m.metadata == nil {
-		return ""
-	}
-	footer, _, _, _ := jsonparser.Get(m.metadata, "footer")
-	return string(footer)
+	return MetadataString(m.metadata, "footer")
 }
 
 func (m *mockMsg) Products() []map[string]interface{} {
@@ -1207,11 +1206,7 @@ func (m *mockMsg) Products() []map[string]interface{} {
 }
 
 func (m *mockMsg) Action() string {
-	if m.metadata == nil {
-		return ""
-	}
-	action, _, _, _ := jsonparser.Get(m.metadata, "action")
-	return string(action)
+	return MetadataString(m.metadata, "action")
 }
 
 func (m *mockMsg) SendCatalog() bool {
@@ -1282,11 +1277,7 @@ func (m *mockMsg) HeaderType() string {
 }
 
 func (m *mockMsg) HeaderText() string {
-	if m.metadata == nil {
-		return ""
-	}
-	byteValue, _, _, _ := jsonparser.Get(m.metadata, "header_text")
-	return string(byteValue)
+	return MetadataString(m.metadata, "header_text")
 }
 
 func (m *mockMsg) InteractionType() string {

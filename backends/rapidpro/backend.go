@@ -59,6 +59,22 @@ func (b *backend) GetChannelByAddress(ctx context.Context, ct courier.ChannelTyp
 	return getChannelByAddress(timeout, b.db, ct, address)
 }
 
+// GetChannelsByType returns all active channels with the passed in type.
+func (b *backend) GetChannelsByType(ctx context.Context, ct courier.ChannelType) ([]courier.Channel, error) {
+	timeout, cancel := context.WithTimeout(ctx, backendTimeout)
+	defer cancel()
+
+	channels, err := getChannelsByType(timeout, b.db, ct)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]courier.Channel, len(channels))
+	for i, ch := range channels {
+		out[i] = ch
+	}
+	return out, nil
+}
+
 // GetChannelByAddressWithRouterToken returns the channel with the passed in type and address and a value from config by key
 func (b *backend) GetChannelByAddressWithRouterToken(ctx context.Context, ct courier.ChannelType, address courier.ChannelAddress, routerToken string) (courier.Channel, error) {
 	timeout, cancel := context.WithTimeout(ctx, backendTimeout)

@@ -14,6 +14,7 @@ import (
 	"github.com/nyaruka/courier"
 	"github.com/nyaruka/courier/handlers"
 	"github.com/nyaruka/gocommon/urns"
+	"github.com/sirupsen/logrus"
 )
 
 const (
@@ -59,6 +60,7 @@ type receiveMessage struct {
 type resolveResponse struct {
 	ChannelUUID string `json:"channel_uuid"`
 	ProjectUUID string `json:"project_uuid"`
+	DID         string `json:"did"`
 }
 
 func isResolveRequest(r *http.Request) bool {
@@ -96,7 +98,7 @@ func (h *handler) GetChannel(ctx context.Context, r *http.Request) (courier.Chan
 			return nil, errors.New("did is required")
 		}
 
-		return h.Backend().GetChannelByAddress(ctx, h.ChannelType(), courier.ChannelAddress(did))
+		return h.lookupChannel(ctx, did)
 	}
 
 	payload := &receivePayload{}
@@ -109,7 +111,53 @@ func (h *handler) GetChannel(ctx context.Context, r *http.Request) (courier.Chan
 		return nil, fmt.Errorf("unsupported origin %q", payload.Origin)
 	}
 
-	return h.Backend().GetChannelByAddress(ctx, h.ChannelType(), courier.ChannelAddress(payload.DID))
+	return h.lookupChannel(ctx, payload.DID)
+}
+
+func (h *handler) lookupChannel(ctx context.Context, rawDID string) (courier.Channel, error) {
+	did := strings.TrimSpace(rawDID)
+	ch, err := h.Backend().GetChannelByAddress(ctx, h.ChannelType(), courier.ChannelAddress(did))
+	if err == nil {
+		return ch, nil
+	}
+
+	cfg := h.Server().Config()
+	if cfg == nil || !cfg.TelephonyDIDNormalization {
+		return ch, err
+	}
+
+	chs, lerr := h.Backend().GetChannelsByType(ctx, h.ChannelType())
+	if lerr != nil {
+		logrus.WithError(lerr).WithField("channel_type", h.ChannelType().String()).Warn("tph: GetChannelsByType failed")
+		return nil, err
+	}
+	if len(chs) >= tphChannelListCap {
+		logrus.WithFields(logrus.Fields{
+			"channel_type": h.ChannelType().String(),
+			"list_len":     len(chs),
+		}).Warn("tph: GetChannelsByType hit LIMIT, skipping fallback")
+		return nil, err
+	}
+
+	var found []courier.Channel
+	for _, c := range chs {
+		if matchDID(c.Address(), c.Country(), did) {
+			found = append(found, c)
+		}
+	}
+	switch len(found) {
+	case 1:
+		logrus.WithField("channel_uuid", found[0].UUID().String()).Info("tph: channel resolved by DID normalization")
+		return found[0], nil
+	case 0:
+		return nil, err
+	default:
+		logrus.WithFields(logrus.Fields{
+			"channel_type": h.ChannelType().String(),
+			"match_count":  len(found),
+		}).Warn("tph: ambiguous DID for channel type")
+		return nil, fmt.Errorf("ambiguous did for channel type %s", h.ChannelType())
+	}
 }
 
 func (h *handler) resolveChannel(ctx context.Context, channel courier.Channel, w http.ResponseWriter, r *http.Request) ([]courier.Event, error) {
@@ -123,6 +171,7 @@ func (h *handler) resolveChannel(ctx context.Context, channel courier.Channel, w
 	if err := json.NewEncoder(w).Encode(resolveResponse{
 		ChannelUUID: channel.UUID().String(),
 		ProjectUUID: projectUUID,
+		DID:         channel.Address(),
 	}); err != nil {
 		return nil, err
 	}

@@ -91,6 +91,96 @@ func writeMsg(ctx context.Context, b *backend, msg courier.Msg) error {
 	return err
 }
 
+// writeSellerEcho inserts an outgoing row at status sent and pushes seller_msg_event.
+// A download error returns before the insert. The send queue and msg_event are not written.
+func writeSellerEcho(ctx context.Context, b *backend, channel courier.Channel, urn urns.URN, text string, attachments []string, externalID string, sentOn time.Time) (courier.Msg, bool, error) {
+	m := newMsg(MsgOutgoing, channel, urn, text)
+	m.Status_ = courier.MsgSent
+	sent := sentOn
+	m.SentOn_ = &sent
+	m.ExternalID_ = null.String(externalID)
+	metadata := courier.SellerEchoMetadata()
+	m.Metadata_ = &metadata
+	if len(attachments) > 0 {
+		copied := make([]string, len(attachments))
+		copy(copied, attachments)
+		m.Attachments_ = copied
+	}
+
+	for i, attachment := range m.Attachments_ {
+		if strings.HasPrefix(attachment, "http") {
+			stored, err := downloadMediaToS3(ctx, b, channel, m.OrgID_, m.UUID_, attachment)
+			if err != nil {
+				return nil, false, err
+			}
+			m.Attachments_[i] = stored
+		}
+	}
+
+	dbChannel := channel.(*DBChannel)
+	contact, err := contactForURN(ctx, b, m.OrgID_, dbChannel, urn, "", "")
+	if err != nil {
+		return nil, false, err
+	}
+	isNew := contact.IsNew_
+	m.ContactID_ = contact.ID_
+	m.ContactURNID_ = contact.URNID_
+
+	tx, err := b.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return m, isNew, err
+	}
+
+	rows, err := tx.NamedQuery(insertMsgSQL, m)
+	if err != nil {
+		tx.Rollback()
+		return m, isNew, err
+	}
+	if !rows.Next() {
+		rows.Close()
+		tx.Rollback()
+		return m, isNew, fmt.Errorf("seller echo insert returned no id")
+	}
+	err = rows.Scan(&m.ID_)
+	closeErr := rows.Close()
+	if err != nil {
+		tx.Rollback()
+		return m, isNew, err
+	}
+	if closeErr != nil {
+		tx.Rollback()
+		return m, isNew, closeErr
+	}
+
+	body := map[string]interface{}{
+		"org_id":          m.OrgID_,
+		"channel_id":      dbChannel.ID(),
+		"contact_id":      contact.ID_,
+		"urn":             m.URN().String(),
+		"urn_id":          m.ContactURNID_,
+		"msg_id":          m.ID_,
+		"msg_uuid":        m.UUID_.String(),
+		"msg_external_id": m.ExternalID(),
+		"text":            m.Text(),
+		"attachments":     m.Attachments(),
+		"metadata":        m.Metadata(),
+		"new_contact":     isNew,
+		"occurred_on":     sentOn,
+	}
+
+	rc := b.redisPool.Get()
+	err = queueMailroomTask(rc, courier.SellerEchoTaskType, m.OrgID_, contact.ID_, body)
+	rc.Close()
+	if err != nil {
+		tx.Rollback()
+		return m, isNew, err
+	}
+	if err = tx.Commit(); err != nil {
+		return m, isNew, err
+	}
+	return m, isNew, nil
+}
+
 // newMsg creates a new DBMsg object with the passed in parameters
 func newMsg(direction MsgDirection, channel courier.Channel, urn urns.URN, text string) *DBMsg {
 	now := time.Now()

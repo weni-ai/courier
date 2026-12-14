@@ -1,3 +1,9 @@
+1.85.0
+----------
+ * feat: store WAC seller echoes as sent outgoing messages and queue them as seller_msg_event
+ * feat: ignore history and smb_app_state_sync webhooks on WAC
+ * Mailroom already handles seller_msg_event in production before this release
+
 1.84.0
 ----------
  * feat: implement failure reason handling for template messages

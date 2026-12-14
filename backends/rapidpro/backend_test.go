@@ -1978,6 +1978,85 @@ func readMsgFromDB(b *backend, id courier.MsgID) *DBMsg {
 	return m
 }
 
+func (ts *BackendTestSuite) TestWriteSellerEcho() {
+	ctx := context.Background()
+	knChannel := ts.getChannel("KN", "dbc126ed-66bc-4e28-b67b-81dc3327c95d")
+	urn, err := urns.NewWhatsAppURN("15550001501")
+	ts.NoError(err)
+	sentOn := time.Unix(1454119029, 0).UTC()
+
+	rc := ts.b.redisPool.Get()
+	defer rc.Close()
+	beforeActive, err := redis.Int(rc.Do("ZCARD", "msgs:active"))
+	ts.NoError(err)
+
+	msg, isNew, err := ts.b.WriteSellerEcho(ctx, knChannel, urn, "Order is ready", nil, "wamid.seller.echo.db", sentOn)
+	ts.Require().NoError(err)
+	ts.True(isNew)
+
+	dbMsg := msg.(*DBMsg)
+	reloaded, err := GetMsgByIDWithMetadata(ctx, ts.b, dbMsg.ID())
+	ts.Require().NoError(err)
+	ts.Equal(MsgOutgoing, reloaded.Direction_)
+	ts.Equal(courier.MsgSent, reloaded.Status_)
+	ts.Equal(MsgVisible, reloaded.Visibility_)
+	ts.Equal("Order is ready", reloaded.Text_)
+	ts.Equal("wamid.seller.echo.db", reloaded.ExternalID())
+	ts.Require().NotNil(reloaded.SentOn_)
+	ts.True(sentOn.Equal(reloaded.SentOn_.UTC()))
+	ts.Require().NotNil(reloaded.Metadata_)
+	ts.JSONEq(`{"origin":"whatsapp_business_app"}`, string(*reloaded.Metadata_))
+	ts.False(reloaded.HighPriority_)
+	ts.Equal(1, reloaded.MessageCount_)
+
+	var contactName null.String
+	ts.NoError(ts.b.db.Get(&contactName, `SELECT name FROM contacts_contact WHERE id = $1`, dbMsg.ContactID_))
+	ts.Equal("", string(contactName))
+
+	contactKey := fmt.Sprintf("c:%d:%d", dbMsg.OrgID_, dbMsg.ContactID_)
+	data, err := redis.Bytes(rc.Do("LPOP", contactKey))
+	ts.Require().NoError(err)
+
+	var body map[string]interface{}
+	ts.NoError(json.Unmarshal(data, &body))
+	ts.Equal("seller_msg_event", body["type"])
+	task := body["task"].(map[string]interface{})
+	ts.Equal(map[string]interface{}{
+		"org_id":          float64(dbMsg.OrgID_),
+		"channel_id":      float64(dbMsg.ChannelID_),
+		"contact_id":      float64(dbMsg.ContactID_),
+		"urn":             "whatsapp:15550001501",
+		"urn_id":          float64(dbMsg.ContactURNID_),
+		"msg_id":          float64(dbMsg.ID_),
+		"msg_uuid":        dbMsg.UUID_.String(),
+		"msg_external_id": "wamid.seller.echo.db",
+		"text":            "Order is ready",
+		"attachments":     nil,
+		"metadata":        map[string]interface{}{"origin": "whatsapp_business_app"},
+		"new_contact":     true,
+		"occurred_on":     sentOn.Format(time.RFC3339Nano),
+	}, task)
+	_, hasCreatedOn := task["created_on"]
+	ts.False(hasCreatedOn)
+	_, hasNewContactFields := task["new_contact_fields"]
+	ts.False(hasNewContactFields)
+
+	_, err = redis.Bytes(rc.Do("LPOP", contactKey))
+	ts.Equal(redis.ErrNil, err)
+
+	afterActive, err := redis.Int(rc.Do("ZCARD", "msgs:active"))
+	ts.NoError(err)
+	ts.Equal(beforeActive, afterActive)
+
+	closed := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	closed.Close()
+	_, _, err = ts.b.WriteSellerEcho(ctx, knChannel, urn, "photo", []string{closed.URL}, "wamid.seller.echo.s3", sentOn)
+	ts.Error(err)
+	var count int
+	ts.NoError(ts.b.db.Get(&count, `SELECT count(*) FROM msgs_msg WHERE external_id = $1`, "wamid.seller.echo.s3"))
+	ts.Equal(0, count)
+}
+
 func (ts *BackendTestSuite) TestGetProjectUUIDFromChannelUUID() {
 	ctx := context.Background()
 	channelUUID, _ := courier.NewChannelUUID("dbc126ed-66bc-4e28-b67b-81dc3327222a")

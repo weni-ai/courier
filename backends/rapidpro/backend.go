@@ -398,6 +398,14 @@ func (b *backend) MarkOutgoingMsgComplete(ctx context.Context, msg courier.Msg, 
 	}
 }
 
+// WriteSellerEcho inserts a seller echo and queues seller_msg_event under the backend timeout.
+func (b *backend) WriteSellerEcho(ctx context.Context, channel courier.Channel, urn urns.URN, text string, attachments []string, externalID string, sentOn time.Time) (courier.Msg, bool, error) {
+	timeout, cancel := context.WithTimeout(ctx, backendTimeout)
+	defer cancel()
+
+	return writeSellerEcho(timeout, b, channel, urn, text, attachments, externalID, sentOn)
+}
+
 // WriteMsg writes the passed in message to our store
 func (b *backend) WriteMsg(ctx context.Context, m courier.Msg) error {
 	// Check if this is an action from context

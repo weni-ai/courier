@@ -156,7 +156,7 @@ func (h *handler) lookupChannel(ctx context.Context, rawDID string) (courier.Cha
 			"channel_type": h.ChannelType().String(),
 			"match_count":  len(found),
 		}).Warn("tph: ambiguous DID for channel type")
-		return nil, fmt.Errorf("ambiguous did for channel type %s", h.ChannelType())
+		return nil, fmt.Errorf("ambiguous did")
 	}
 }
 

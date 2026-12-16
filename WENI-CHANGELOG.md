@@ -1,3 +1,7 @@
+1.85.0
+----------
+ * feat: add support for persisting WAC seller echoes
+
 1.84.1
 ----------
  * feat: match national-format TPH DIDs

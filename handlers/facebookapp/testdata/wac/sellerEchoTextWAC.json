@@ -1,0 +1,33 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "8856996819413533",
+      "changes": [
+        {
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": {
+              "display_phone_number": "+250 788 123 200",
+              "phone_number_id": "12345"
+            },
+            "message_echoes": [
+              {
+                "from": "12345",
+                "to": "5678",
+                "to_user_id": "US.13491208655302741918",
+                "id": "wamid.SELLER.TEXT",
+                "timestamp": "1454119029",
+                "type": "text",
+                "text": {
+                  "body": "Order is ready"
+                }
+              }
+            ]
+          },
+          "field": "smb_message_echoes"
+        }
+      ]
+    }
+  ]
+}

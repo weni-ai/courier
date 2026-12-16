@@ -30,6 +30,9 @@ type Backend interface {
 	// GetChannelByAddress returns the channel with the passed in type and address
 	GetChannelByAddress(context.Context, ChannelType, ChannelAddress) (Channel, error)
 
+	// GetChannelsByType returns active channels with the passed in type.
+	GetChannelsByType(context.Context, ChannelType) ([]Channel, error)
+
 	// GetChannelByAddressWithRouterToken returns the channel with the passed in type and address and a value from config by key
 	GetChannelByAddressWithRouterToken(context.Context, ChannelType, ChannelAddress, string) (Channel, error)
 

@@ -34,14 +34,17 @@ func envOr(key, fallback string) string {
 
 // MockBackend is a mocked version of a backend which doesn't require a real database or cache
 type MockBackend struct {
-	channels          map[ChannelUUID]Channel
-	channelsByAddress map[ChannelAddress]Channel
-	contacts          map[urns.URN]Contact
-	queueMsgs         []Msg
-	errorOnQueue      bool
-	errorOnWAHandover bool
-	msgLoop           bool
-	backendCalls      []string
+	channels               map[ChannelUUID]Channel
+	channelsByAddress      map[ChannelAddress]Channel
+	contacts               map[urns.URN]Contact
+	queueMsgs              []Msg
+	errorOnQueue           bool
+	errorOnWAHandover      bool
+	errorOnSellerEchoWrite bool
+	errorOnSellerEchoQueue bool
+	sellerEchoes           []SellerEcho
+	msgLoop                bool
+	backendCalls           []string
 
 	// pendingWAHandovers mirrors unconsumed wa_conversation_handover rows with non-empty context,
 	// keyed "<channelUUID>|<urnIdentity>".
@@ -357,6 +360,94 @@ func (mb *MockBackend) BackendCalls() []string {
 	return calls
 }
 
+// SellerEcho is one seller echo recorded by MockBackend.
+type SellerEcho struct {
+	URN         urns.URN
+	Text        string
+	Attachments []string
+	ExternalID  string
+	SentOn      time.Time
+	Metadata    json.RawMessage
+	NewContact  bool
+	Contact     Contact
+	Msg         Msg
+}
+
+// SetErrorOnSellerEchoWrite makes the next WriteSellerEcho fail before recording.
+func (mb *MockBackend) SetErrorOnSellerEchoWrite(shouldError bool) {
+	mb.mutex.Lock()
+	defer mb.mutex.Unlock()
+	mb.errorOnSellerEchoWrite = shouldError
+}
+
+// SetErrorOnSellerEchoQueue makes the next WriteSellerEcho fail before recording.
+func (mb *MockBackend) SetErrorOnSellerEchoQueue(shouldError bool) {
+	mb.mutex.Lock()
+	defer mb.mutex.Unlock()
+	mb.errorOnSellerEchoQueue = shouldError
+}
+
+// SellerEchoes returns the seller echoes recorded by WriteSellerEcho.
+func (mb *MockBackend) SellerEchoes() []SellerEcho {
+	mb.mutex.RLock()
+	defer mb.mutex.RUnlock()
+	out := make([]SellerEcho, len(mb.sellerEchoes))
+	copy(out, mb.sellerEchoes)
+	return out
+}
+
+// WriteSellerEcho records a seller echo without queueing it as an incoming message.
+// The returned message contact name is empty. Contact is the mock contact for the URN.
+func (mb *MockBackend) WriteSellerEcho(ctx context.Context, channel Channel, urn urns.URN, text string, attachments []string, externalID string, sentOn time.Time) (Msg, bool, error) {
+	mb.mutex.Lock()
+	defer mb.mutex.Unlock()
+
+	if mb.errorOnSellerEchoWrite {
+		return nil, false, errors.New("unable to write seller echo")
+	}
+	if mb.errorOnSellerEchoQueue {
+		return nil, false, errors.New("unable to queue seller echo")
+	}
+
+	contact, found := mb.contacts[urn]
+	newContact := !found
+	if !found {
+		uuid, _ := NewContactUUID(string(uuids.New()))
+		contact = &mockContact{channel, urn, "", uuid}
+		mb.contacts[urn] = contact
+	}
+
+	sent := sentOn
+	var storedAttachments []string
+	if attachments != nil {
+		storedAttachments = append([]string(nil), attachments...)
+	}
+	msg := &mockMsg{
+		channel:     channel,
+		uuid:        NewMsgUUID(),
+		text:        text,
+		attachments: storedAttachments,
+		externalID:  externalID,
+		urn:         urn,
+		metadata:    SellerEchoMetadata(),
+		sentOn:      &sent,
+	}
+	mb.sellerEchoes = append(mb.sellerEchoes, SellerEcho{
+		URN:         urn,
+		Text:        text,
+		Attachments: storedAttachments,
+		ExternalID:  externalID,
+		SentOn:      sentOn,
+		Metadata:    SellerEchoMetadata(),
+		NewContact:  newContact,
+		Contact:     contact,
+		Msg:         msg,
+	})
+	mb.backendCalls = append(mb.backendCalls, "seller_echo")
+	mb.lastContactName = ""
+	return msg, newContact, nil
+}
+
 // WriteMsg queues the passed in message internally
 func (mb *MockBackend) WriteMsg(ctx context.Context, m Msg) error {
 	mock := m.(*mockMsg)
@@ -661,6 +752,20 @@ func (mb *MockBackend) GetChannelByAddress(ctx context.Context, cType ChannelTyp
 		return nil, ErrChannelNotFound
 	}
 	return channel, nil
+}
+
+// GetChannelsByType returns mock channels matching the passed in type.
+func (mb *MockBackend) GetChannelsByType(ctx context.Context, cType ChannelType) ([]Channel, error) {
+	mb.mutex.RLock()
+	defer mb.mutex.RUnlock()
+
+	out := make([]Channel, 0, len(mb.channels))
+	for _, ch := range mb.channels {
+		if cType == AnyChannelType || ch.ChannelType() == cType {
+			out = append(out, ch)
+		}
+	}
+	return out, nil
 }
 
 func (mb *MockBackend) GetChannelByAddressWithRouterToken(ctx context.Context, cType ChannelType, address ChannelAddress, routerToken string) (Channel, error) {

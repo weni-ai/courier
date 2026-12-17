@@ -59,6 +59,22 @@ func (b *backend) GetChannelByAddress(ctx context.Context, ct courier.ChannelTyp
 	return getChannelByAddress(timeout, b.db, ct, address)
 }
 
+// GetChannelsByType returns all active channels with the passed in type.
+func (b *backend) GetChannelsByType(ctx context.Context, ct courier.ChannelType) ([]courier.Channel, error) {
+	timeout, cancel := context.WithTimeout(ctx, backendTimeout)
+	defer cancel()
+
+	channels, err := getChannelsByType(timeout, b.db, ct)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]courier.Channel, len(channels))
+	for i, ch := range channels {
+		out[i] = ch
+	}
+	return out, nil
+}
+
 // GetChannelByAddressWithRouterToken returns the channel with the passed in type and address and a value from config by key
 func (b *backend) GetChannelByAddressWithRouterToken(ctx context.Context, ct courier.ChannelType, address courier.ChannelAddress, routerToken string) (courier.Channel, error) {
 	timeout, cancel := context.WithTimeout(ctx, backendTimeout)
@@ -396,6 +412,14 @@ func (b *backend) MarkOutgoingMsgComplete(ctx context.Context, msg courier.Msg, 
 			}
 		}
 	}
+}
+
+// WriteSellerEcho inserts a seller echo and queues seller_msg_event under the backend timeout.
+func (b *backend) WriteSellerEcho(ctx context.Context, channel courier.Channel, urn urns.URN, text string, attachments []string, externalID string, sentOn time.Time) (courier.Msg, bool, error) {
+	timeout, cancel := context.WithTimeout(ctx, backendTimeout)
+	defer cancel()
+
+	return writeSellerEcho(timeout, b, channel, urn, text, attachments, externalID, sentOn)
 }
 
 // WriteMsg writes the passed in message to our store

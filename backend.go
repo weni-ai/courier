@@ -30,6 +30,9 @@ type Backend interface {
 	// GetChannelByAddress returns the channel with the passed in type and address
 	GetChannelByAddress(context.Context, ChannelType, ChannelAddress) (Channel, error)
 
+	// GetChannelsByType returns active channels with the passed in type.
+	GetChannelsByType(context.Context, ChannelType) ([]Channel, error)
+
 	// GetChannelByAddressWithRouterToken returns the channel with the passed in type and address and a value from config by key
 	GetChannelByAddressWithRouterToken(context.Context, ChannelType, ChannelAddress, string) (Channel, error)
 
@@ -67,6 +70,11 @@ type Backend interface {
 
 	// WriteMsg writes the passed in message to our backend
 	WriteMsg(context.Context, Msg) error
+
+	// WriteSellerEcho inserts an outgoing message at status sent and queues
+	// seller_msg_event. The bool is true when this call created the contact.
+	// The message is not pushed onto the send queue and is not a msg_event.
+	WriteSellerEcho(ctx context.Context, channel Channel, urn urns.URN, text string, attachments []string, externalID string, sentOn time.Time) (Msg, bool, error)
 
 	// NewMsgStatusForID creates a new Status object for the given message id
 	NewMsgStatusForID(Channel, MsgID, MsgStatusValue) MsgStatus

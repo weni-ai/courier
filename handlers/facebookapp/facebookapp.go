@@ -317,6 +317,7 @@ type moPayload struct {
 				ConversationContext *wacConversationContext   `json:"conversation_context"`
 				Standby             json.RawMessage           `json:"standby,omitempty"`
 				Contacts            []moWACValueContact       `json:"contacts"`
+				MessageEchoes       []wacSellerEcho           `json:"message_echoes"`
 				Messages            []struct {
 					ID               string `json:"id"`
 					From             string `json:"from"`
@@ -637,6 +638,49 @@ func processWACButtonMetadata(button *struct {
 type bsuidUpdate struct {
 	Previous string
 	Current  string
+}
+
+// resolveWhatsAppContactURNs resolves the shopper from a phone identifier and a BSUID.
+// primary is preferred. When both are set and a contact exists only for the BSUID, the phone
+// is attached to that contact. An AddURNtoContact failure is logged and does not fail the call.
+func (h *handler) resolveWhatsAppContactURNs(ctx context.Context, channel courier.Channel, r *http.Request, primary, secondary string) (urns.URN, urns.URN, error) {
+	if primary != "" && secondary != "" {
+		// Both phone number and BSUID are present. The phone number is always the
+		// contact's preferred URN, so the message is attributed to it: writing the
+		// message promotes its URN to the contact's default (highest priority). The
+		// BSUID is kept as a secondary URN so the contact stays reachable if the
+		// phone number changes.
+		phoneURN, phoneErr := urns.NewWhatsAppURN(primary)
+		if phoneErr != nil {
+			return urns.NilURN, urns.NilURN, phoneErr
+		}
+		bsuidURN, bsuidErr := urns.NewWhatsAppURN(secondary)
+		if bsuidErr != nil {
+			return urns.NilURN, urns.NilURN, bsuidErr
+		}
+
+		// If a contact already exists only under the BSUID (phone-number-sharing
+		// flow, where the phone number is revealed for the first time), attach the
+		// phone number to that existing contact before writing the message so we
+		// don't create a duplicate contact.
+		if bsuidContact, bsuidContactErr := h.Backend().FindContact(ctx, channel, bsuidURN); bsuidContactErr == nil {
+			if _, phoneContactErr := h.Backend().FindContact(ctx, channel, phoneURN); phoneContactErr != nil {
+				if _, addErr := h.Backend().AddURNtoContact(ctx, channel, bsuidContact, phoneURN); addErr != nil {
+					courier.LogRequestError(r, channel, fmt.Errorf("unable to add phone URN to existing BSUID contact: %v", addErr))
+				}
+			}
+		}
+		return phoneURN, bsuidURN, nil
+	}
+	if primary != "" {
+		urn, err := urns.NewWhatsAppURN(primary)
+		return urn, urns.NilURN, err
+	}
+	if secondary != "" {
+		urn, err := urns.NewWhatsAppURN(secondary)
+		return urn, urns.NilURN, err
+	}
+	return urns.NilURN, urns.NilURN, errors.New("no sender identifier in message")
 }
 
 // replaceWhatsAppBSUIDOnContact swaps any existing WhatsApp BSUID on the contact for newBSUID.
@@ -1211,6 +1255,29 @@ func (h *handler) processCloudWhatsAppPayload(ctx context.Context, channel couri
 				continue
 			}
 
+			if channel.ChannelType() == "WAC" {
+				switch change.Field {
+				case wacHistoryField:
+					courier.MarkChannelLogBodyOmitted(ctx)
+					data = append(data, courier.NewInfoData("ignoring history webhook"))
+					continue
+				case wacAppStateSyncField:
+					courier.MarkChannelLogBodyOmitted(ctx)
+					data = append(data, courier.NewInfoData("ignoring smb_app_state_sync webhook"))
+					continue
+				case wacSellerEchoField:
+					courier.MarkChannelLogBodyOmitted(ctx)
+					infos, echoErr := h.processWACSellerEchoes(ctx, channel, change.Value.MessageEchoes, r)
+					if echoErr != nil {
+						return nil, nil, echoErr
+					}
+					for _, info := range infos {
+						data = append(data, courier.NewInfoData(info))
+					}
+					continue
+				}
+			}
+
 			for _, contact := range change.Value.Contacts {
 				if contact.WaID != "" {
 					contactNames[contact.WaID] = contact.Profile.Name
@@ -1253,45 +1320,7 @@ func (h *handler) processCloudWhatsAppPayload(ctx context.Context, channel couri
 				}
 				date := time.Unix(ts, 0).UTC()
 
-				var urn urns.URN
-				var secondaryURN urns.URN
-				if msg.From != "" && msg.FromUserID != "" {
-					// Both phone number and BSUID are present. The phone number is always the
-					// contact's preferred URN, so the message is attributed to it: writing the
-					// message promotes its URN to the contact's default (highest priority). The
-					// BSUID is kept as a secondary URN so the contact stays reachable if the
-					// phone number changes.
-					phoneURN, phoneErr := urns.NewWhatsAppURN(msg.From)
-					if phoneErr != nil {
-						return nil, nil, handlers.WriteAndLogRequestError(ctx, h, channel, w, r, phoneErr)
-					}
-					bsuidURN, bsuidErr := urns.NewWhatsAppURN(msg.FromUserID)
-					if bsuidErr != nil {
-						return nil, nil, handlers.WriteAndLogRequestError(ctx, h, channel, w, r, bsuidErr)
-					}
-
-					// If a contact already exists only under the BSUID (phone-number-sharing
-					// flow, where the phone number is revealed for the first time), attach the
-					// phone number to that existing contact before writing the message so we
-					// don't create a duplicate contact.
-					if bsuidContact, bsuidContactErr := h.Backend().FindContact(ctx, channel, bsuidURN); bsuidContactErr == nil {
-						if _, phoneContactErr := h.Backend().FindContact(ctx, channel, phoneURN); phoneContactErr != nil {
-							if _, addErr := h.Backend().AddURNtoContact(ctx, channel, bsuidContact, phoneURN); addErr != nil {
-								courier.LogRequestError(r, channel, fmt.Errorf("unable to add phone URN to existing BSUID contact: %v", addErr))
-							}
-						}
-					}
-
-					urn = phoneURN
-					secondaryURN = bsuidURN
-				} else if msg.From != "" {
-					urn, err = urns.NewWhatsAppURN(msg.From)
-				} else if msg.FromUserID != "" {
-					urn, err = urns.NewWhatsAppURN(msg.FromUserID)
-				} else {
-					return nil, nil, handlers.WriteAndLogRequestError(ctx, h, channel, w, r,
-						errors.New("no sender identifier in message"))
-				}
+				urn, secondaryURN, err := h.resolveWhatsAppContactURNs(ctx, channel, r, msg.From, msg.FromUserID)
 				if err != nil {
 					return nil, nil, handlers.WriteAndLogRequestError(ctx, h, channel, w, r, err)
 				}

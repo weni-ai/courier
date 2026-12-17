@@ -286,6 +286,66 @@ func (ts *BackendTestSuite) TestHasPendingWAConversationHandover() {
 	ts.True(ts.hasPendingWAHandover(uuid, event.ContactURN))
 }
 
+func (ts *BackendTestSuite) countWAHandoverRows(channelUUID string, consumed bool) int {
+	var count int
+	ts.NoError(ts.b.db.Get(&count, `
+		SELECT count(*) FROM wa_conversation_handover
+		WHERE (consumed_on IS NOT NULL) = $2
+		  AND channel_id = (SELECT id FROM channels_channel WHERE uuid = $1)`, channelUUID, consumed))
+	return count
+}
+
+func (ts *BackendTestSuite) writePendingWAHandovers(channelUUID courier.ChannelUUID, phones ...string) {
+	for _, phone := range phones {
+		event := newTestWAHandoverEvent(channelUUID, courier.WAHandoverContextSummary, "pending "+phone)
+		urn, err := urns.NewWhatsAppURN(phone)
+		ts.NoError(err)
+		event.ContactURN = urn
+		ts.NoError(writeWAConversationHandoverToDB(context.Background(), ts.b, event))
+	}
+}
+
+func (ts *BackendTestSuite) TestDeletePendingWAConversationHandovers() {
+	ctx := context.Background()
+	const otherChannelUUID = "dbc126ed-66bc-4e28-b67b-81dc3327333a"
+	deleteRows := func() {
+		_, err := ts.b.db.Exec(`DELETE FROM wa_conversation_handover WHERE channel_id IN (SELECT id FROM channels_channel WHERE uuid IN ($1, $2))`, whatsappCloudChannelUUID, otherChannelUUID)
+		ts.NoError(err)
+	}
+	deleteRows()
+	defer deleteRows()
+
+	channelA, err := courier.NewChannelUUID(whatsappCloudChannelUUID)
+	ts.NoError(err)
+	channelB, err := courier.NewChannelUUID(otherChannelUUID)
+	ts.NoError(err)
+
+	ts.writePendingWAHandovers(channelA, "5588014000001")
+	_, err = ts.b.db.Exec(`UPDATE wa_conversation_handover SET consumed_on = NOW() WHERE channel_id = (SELECT id FROM channels_channel WHERE uuid = $1)`, whatsappCloudChannelUUID)
+	ts.NoError(err)
+	ts.writePendingWAHandovers(channelA, "5588014000002", "5588014000003", "5588014000004")
+	ts.writePendingWAHandovers(channelB, "5588014000002")
+
+	deleted, err := ts.b.DeletePendingWAConversationHandovers(ctx, channelA)
+	ts.NoError(err)
+	ts.Equal(int64(3), deleted)
+	ts.Equal(0, ts.countWAHandoverRows(whatsappCloudChannelUUID, false))
+	ts.Equal(1, ts.countWAHandoverRows(whatsappCloudChannelUUID, true))
+	ts.Equal(1, ts.countWAHandoverRows(otherChannelUUID, false))
+
+	deleted, err = ts.b.DeletePendingWAConversationHandovers(ctx, channelA)
+	ts.NoError(err)
+	ts.Equal(int64(0), deleted)
+
+	// more rows than one batch
+	ts.writePendingWAHandovers(channelA, "5588014000011", "5588014000012", "5588014000013", "5588014000014", "5588014000015")
+	deleted, err = deletePendingWAConversationHandovers(ctx, ts.b.db, channelA, 2)
+	ts.NoError(err)
+	ts.Equal(int64(5), deleted)
+	ts.Equal(0, ts.countWAHandoverRows(whatsappCloudChannelUUID, false))
+	ts.Equal(1, ts.countWAHandoverRows(otherChannelUUID, false))
+}
+
 // The synthetic handover message has empty text and no external id; both must be accepted by the write and by the
 // msg_event queued to Mailroom.
 func (ts *BackendTestSuite) TestWriteMsgWithoutExternalIDAndText() {

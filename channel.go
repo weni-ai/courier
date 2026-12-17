@@ -17,6 +17,10 @@ const (
 	// ConfigAuthToken is a constant key for channel configs
 	ConfigAuthToken = "auth_token"
 
+	// ConfigWAConversationRoutingEnabled turns on WhatsApp conversation routing for a WAC channel. It is written
+	// by weni-integrations-engine, and only a JSON boolean true enables it.
+	ConfigWAConversationRoutingEnabled = "wa_conversation_routing_enabled"
+
 	// ConfigBaseURL is a constant key for channel configs
 	ConfigBaseURL = "base_url"
 

@@ -159,8 +159,8 @@ func (h *handler) blockWACSendIfNotOwner(msg courier.Msg, templating *MsgTemplat
 	return true, status
 }
 
-func (h *handler) failWACSendOnGraph131070(msg courier.Msg, status courier.MsgStatus, resp *wacMTResponse) bool {
-	if msg.Channel().ChannelType() != "WAC" || !h.Server().Config().EnableWACSendOwnershipBlock {
+func (h *handler) failWACSendOnGraph131070(msg courier.Msg, status courier.MsgStatus, resp *wacMTResponse, blockOn bool) bool {
+	if !blockOn {
 		return false
 	}
 	if resp == nil || resp.Error == nil || resp.Error.Code != wacGraphErrorThreadNotOwned {

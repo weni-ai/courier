@@ -52,6 +52,13 @@ type MockBackend struct {
 	errorOnWAPendingCheck bool
 	waPendingCheckCalls   int
 
+	// wacRoutingFresh overrides what RefreshWACRoutingEnabled returns per channel; without an override it
+	// returns the channel's config value.
+	wacRoutingFresh        map[ChannelUUID]bool
+	errorOnWACRoutingRead  bool
+	wacRoutingReadCalls    int
+	errorOnWAPendingDelete bool
+
 	mutex            sync.RWMutex
 	outgoingMsgs     []Msg
 	msgStatuses      []MsgStatus
@@ -640,6 +647,82 @@ func (mb *MockBackend) PendingCheckCalls() int {
 	mb.mutex.RLock()
 	defer mb.mutex.RUnlock()
 	return mb.waPendingCheckCalls
+}
+
+// RefreshWACRoutingEnabled returns the routing override for the channel, or its config value (mock implementation)
+func (mb *MockBackend) RefreshWACRoutingEnabled(ctx context.Context, channel Channel) (bool, error) {
+	mb.mutex.Lock()
+	defer mb.mutex.Unlock()
+
+	mb.backendCalls = append(mb.backendCalls, "wac_routing_read")
+	mb.wacRoutingReadCalls++
+	if mb.errorOnWACRoutingRead {
+		return false, errors.New("unable to read wac routing config")
+	}
+	if enabled, found := mb.wacRoutingFresh[channel.UUID()]; found {
+		return enabled, nil
+	}
+	return channel.BoolConfigForKey(ConfigWAConversationRoutingEnabled, false), nil
+}
+
+// DeletePendingWAConversationHandovers clears the channel's pending rows and returns how many were cleared (mock implementation)
+func (mb *MockBackend) DeletePendingWAConversationHandovers(ctx context.Context, channelUUID ChannelUUID) (int64, error) {
+	mb.mutex.Lock()
+	defer mb.mutex.Unlock()
+
+	mb.backendCalls = append(mb.backendCalls, "wa_handover_delete")
+	if mb.errorOnWAPendingDelete {
+		return 0, errors.New("unable to delete pending wa conversation handovers")
+	}
+
+	prefix := channelUUID.String() + "|"
+	var deleted int64
+	for key, pending := range mb.pendingWAHandovers {
+		if pending && strings.HasPrefix(key, prefix) {
+			mb.pendingWAHandovers[key] = false
+			deleted++
+		}
+	}
+	return deleted, nil
+}
+
+// SetWACRoutingFresh makes RefreshWACRoutingEnabled return the given value for the channel, as if the key had
+// changed in the database after the channel was cached.
+func (mb *MockBackend) SetWACRoutingFresh(uuid ChannelUUID, enabled bool) {
+	mb.mutex.Lock()
+	defer mb.mutex.Unlock()
+	if mb.wacRoutingFresh == nil {
+		mb.wacRoutingFresh = make(map[ChannelUUID]bool)
+	}
+	mb.wacRoutingFresh[uuid] = enabled
+}
+
+// SetErrorOnWACRoutingRead makes RefreshWACRoutingEnabled return an error.
+func (mb *MockBackend) SetErrorOnWACRoutingRead(shouldError bool) {
+	mb.mutex.Lock()
+	defer mb.mutex.Unlock()
+	mb.errorOnWACRoutingRead = shouldError
+}
+
+// WACRoutingReadCalls returns how many times RefreshWACRoutingEnabled was called.
+func (mb *MockBackend) WACRoutingReadCalls() int {
+	mb.mutex.RLock()
+	defer mb.mutex.RUnlock()
+	return mb.wacRoutingReadCalls
+}
+
+// SetErrorOnWAPendingDelete makes DeletePendingWAConversationHandovers return an error.
+func (mb *MockBackend) SetErrorOnWAPendingDelete(shouldError bool) {
+	mb.mutex.Lock()
+	defer mb.mutex.Unlock()
+	mb.errorOnWAPendingDelete = shouldError
+}
+
+// PendingWAHandover reports whether a pending row with context exists for the channel and URN.
+func (mb *MockBackend) PendingWAHandover(channelUUID ChannelUUID, urn urns.URN) bool {
+	mb.mutex.RLock()
+	defer mb.mutex.RUnlock()
+	return mb.pendingWAHandovers[pendingWAHandoverKey(channelUUID, urn)]
 }
 
 // CtwaEvents returns CTWA events written through the mock backend.

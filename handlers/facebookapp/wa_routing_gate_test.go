@@ -28,11 +28,12 @@ func seedWACRoutingState(t *testing.T, mb *courier.MockBackend, channel courier.
 	defer rc.Close()
 	for i := 0; i < owners; i++ {
 		key := wacThreadOwnerKey(channel.UUID(), urns.URN(wacRoutingOwnerURN(i)))
-		require.NoError(t, rc.Send("HSET", key, "state", wacThreadOwnerStateNone, "ts", "1"))
+		require.NoError(t, rc.Send("HSET", key, "state", wacThreadOwnerStateNone))
+		require.NoError(t, rc.Send("HSET", key, "ts", "1"))
 		require.NoError(t, rc.Send("EXPIRE", key, 86400))
 	}
 	require.NoError(t, rc.Flush())
-	for i := 0; i < owners*2; i++ {
+	for i := 0; i < owners*3; i++ {
 		_, err := rc.Receive()
 		require.NoError(t, err)
 	}

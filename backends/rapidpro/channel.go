@@ -160,6 +160,37 @@ func clearLocalChannel(uuid courier.ChannelUUID) {
 	cacheMutex.Unlock()
 }
 
+// wacRoutingReadTimeout bounds the fresh read; a failed read only means routing is off for that request.
+const wacRoutingReadTimeout = 2 * time.Second
+
+const selectWACRoutingEnabledSQL = `
+SELECT COALESCE((config::jsonb) -> $2 = 'true'::jsonb, false)
+  FROM channels_channel
+ WHERE uuid = $1 AND is_active = true`
+
+// RefreshWACRoutingEnabled reads wa_conversation_routing_enabled for the channel from the database, bypassing the
+// local caches, and evicts the channel from them when the value is false.
+func (b *backend) RefreshWACRoutingEnabled(ctx context.Context, channel courier.Channel) (bool, error) {
+	timeout, cancel := context.WithTimeout(ctx, wacRoutingReadTimeout)
+	defer cancel()
+
+	var enabled bool
+	err := b.db.GetContext(timeout, &enabled, selectWACRoutingEnabledSQL, channel.UUID().String(), courier.ConfigWAConversationRoutingEnabled)
+	if err != nil && err != sql.ErrNoRows {
+		return false, err
+	}
+
+	if !enabled {
+		// the cached *DBChannel is shared across goroutines and caches, so it is evicted, never mutated
+		clearLocalChannel(channel.UUID())
+		clearLocalChannelByAddress(channel.ChannelAddress())
+		if token := channel.StringConfigForKey("router_token", ""); token != "" {
+			clearLocalChannelByAddressWithRouterToken(token)
+		}
+	}
+	return enabled, nil
+}
+
 // channels stay cached in memory for 5 minutes
 const localTTL = 5 * time.Minute
 

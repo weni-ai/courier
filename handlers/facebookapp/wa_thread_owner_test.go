@@ -52,7 +52,8 @@ func assertNoWACOwnershipPII(t *testing.T, entries []*logrus.Entry) {
 	for _, entry := range entries {
 		event, _ := entry.Data["event"].(string)
 		switch event {
-		case "wac_thread_owner_applied", "wac_thread_owner_update_failed", "wac_send_blocked", "wac_send_ownership_read_failed", "wac_pending_context_write_failed", "wac_standby_context_write_failed", "wac_standby_skipped", "wac_handover_duplicate", "wac_handover_dedup_failed", "wac_handover_dedup_skipped", "wac_handover_pending_check_failed", "wac_handover_msg_write_failed", "wac_handover_msg_written":
+		case "wac_thread_owner_applied", "wac_thread_owner_update_failed", "wac_send_blocked", "wac_send_ownership_read_failed", "wac_pending_context_write_failed", "wac_standby_context_write_failed", "wac_standby_skipped", "wac_handover_duplicate", "wac_handover_dedup_failed", "wac_handover_dedup_skipped", "wac_handover_pending_check_failed", "wac_handover_msg_write_failed", "wac_handover_msg_written",
+			wacRoutingEventNotEnabled, wacRoutingEventReadFailed, wacRoutingEventDisableDetected, wacRoutingEventCleanup, wacRoutingEventCleanupSkipped, wacRoutingEventCleanupFailed:
 			_, hasURN := entry.Data["contact_urn"]
 			_, hasPhone := entry.Data["sender_phone_number"]
 			assert.False(t, hasURN, "event %s must not include contact_urn", event)
@@ -247,7 +248,7 @@ func TestFailWACSendOnGraph131070RedisWrite(t *testing.T) {
 		Code int `json:"code"`
 	}{Code: wacGraphErrorThreadNotOwned}}
 
-	ok := h.failWACSendOnGraph131070(msg, status, resp)
+	ok := h.failWACSendOnGraph131070(msg, status, resp, true)
 	assert.True(t, ok)
 	assert.Equal(t, courier.MsgFailed, status.Status())
 	assert.Equal(t, courier.FailedReasonOtherOwner, status.FailedReason())

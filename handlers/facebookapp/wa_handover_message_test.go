@@ -31,7 +31,7 @@ const (
 )
 
 // the real payloads carry the production phone_number_id, which is how the WAC receive resolves the channel
-var handoverMsgChannel = courier.NewMockChannel("8eb23e93-5ecb-45ba-b726-3b064e0c568c", "WAC", "987654321098765", "", map[string]interface{}{courier.ConfigAuthToken: "a123", "webhook": `{"url": "https://webhook.site", "method": "POST", "headers": {}}`})
+var handoverMsgChannel = courier.NewMockChannel("8eb23e93-5ecb-45ba-b726-3b064e0c568c", "WAC", "987654321098765", "", map[string]interface{}{courier.ConfigAuthToken: "a123", "webhook": `{"url": "https://webhook.site", "method": "POST", "headers": {}}`, "wa_conversation_routing_enabled": true})
 
 var handoverMsgNewEvents = []string{
 	wacHandoverEventDuplicate,
@@ -179,7 +179,7 @@ func TestWACHandoverMessageFlow(t *testing.T) {
 		require.Len(t, events, 1)
 		assert.Contains(t, events[0].ContextText, handoverMsgSummaryText)
 		require.Equal(t, 1, mb.LenQueuedMsgs())
-		assert.Equal(t, []string{"wa_handover", "msg"}, mb.BackendCalls())
+		assert.Equal(t, []string{"wac_routing_read", "wa_handover", "msg"}, mb.BackendCalls())
 
 		msg := lastQueuedMsg(t, mb)
 		assert.Equal(t, "", msg.Text())

@@ -1177,6 +1177,8 @@ func (h *handler) processCloudWhatsAppPayload(ctx context.Context, channel couri
 	var contactNames = make(map[string]string)
 	var contactUsernames = make(map[string]string)
 
+	gate := newWACRoutingGate(h, channel)
+
 	// for each entry
 	for _, entry := range payload.Entry {
 		if len(entry.Changes) == 0 {
@@ -1200,6 +1202,11 @@ func (h *handler) processCloudWhatsAppPayload(ctx context.Context, channel couri
 				courier.MarkChannelLogBodyOmitted(ctx)
 				if !h.Server().Config().EnableWACStandbyContext {
 					logrus.WithField("channel_uuid", channel.UUID()).Info("ignoring standby webhook")
+					data = append(data, courier.NewInfoData("ignoring standby webhook"))
+					continue
+				}
+				if channel.ChannelType() == "WAC" && !gate.enabled(ctx, wacRoutingPathStandby, nil) {
+					logWACRoutingNotEnabled(channel, wacRoutingPathStandby, nil)
 					data = append(data, courier.NewInfoData("ignoring standby webhook"))
 					continue
 				}
@@ -1233,7 +1240,7 @@ func (h *handler) processCloudWhatsAppPayload(ctx context.Context, channel couri
 			if change.Field == wacMessagingHandoversField {
 				handoverContacts := wacHandoverContactsFromValueContacts(change.Value.Contacts)
 
-				info, err := h.processMessagingHandover(ctx, channel, wacHandoverValue{
+				info, err := h.processMessagingHandover(ctx, channel, gate, wacHandoverValue{
 					Timestamp:           change.Value.Timestamp,
 					Type:                change.Value.Type,
 					Sender:              change.Value.Sender,
@@ -1291,7 +1298,19 @@ func (h *handler) processCloudWhatsAppPayload(ctx context.Context, channel couri
 				}
 			}
 
-			pendingHandoverContext := resolveWACMessagesPendingContext(channel.ChannelType(), change.Field, change.Value.ConversationContext, change.Value.Contacts)
+			// evaluated before the per-message loop so a cleanup on a detected disable finishes before WriteMsg
+			wacRoutingEnabled := false
+			if channel.ChannelType() == "WAC" && change.Field == "messages" && len(change.Value.Messages) > 0 {
+				wacRoutingEnabled = gate.enabled(ctx, wacRoutingPathMessages, logrus.Fields{"external_id": change.Value.Messages[0].ID})
+				if !wacRoutingEnabled {
+					logWACRoutingNotEnabled(channel, wacRoutingPathMessages, nil)
+				}
+			}
+
+			var pendingHandoverContext wacMessagesPendingContext
+			if wacRoutingEnabled {
+				pendingHandoverContext = resolveWACMessagesPendingContext(channel.ChannelType(), change.Field, change.Value.ConversationContext, change.Value.Contacts)
+			}
 
 			for _, msg := range change.Value.Messages {
 				// create our date from the timestamp
@@ -1306,7 +1325,7 @@ func (h *handler) processCloudWhatsAppPayload(ctx context.Context, channel couri
 					return nil, nil, handlers.WriteAndLogRequestError(ctx, h, channel, w, r, err)
 				}
 
-				if channel.ChannelType() == "WAC" && change.Field == "messages" {
+				if wacRoutingEnabled {
 					rc := h.Backend().RedisPool().Get()
 					_, applyErr := applyWACThreadOwner(rc, channel.UUID(), urn, date.Unix(), wacThreadOwnerStateOwner, wacThreadOwnerModeUpdate, "messages")
 					rc.Close()
@@ -2979,7 +2998,14 @@ func (h *handler) sendCloudAPIWhatsappMsg(ctx context.Context, msg courier.Msg) 
 	}
 	isMarketingTemplate := templating != nil && strings.ToUpper(templating.Template.Category) == "MARKETING"
 
-	if msg.Channel().ChannelType() == "WAC" && h.Server().Config().EnableWACSendOwnershipBlock {
+	// the flag is checked before the key so the key is never read while the kill switch is off
+	wacSendBlockFlag := msg.Channel().ChannelType() == "WAC" && h.Server().Config().EnableWACSendOwnershipBlock
+	blockOn := wacSendBlockFlag && newWACRoutingGate(h, msg.Channel()).enabled(ctx, wacRoutingPathSend, logrus.Fields{"msg_uuid": msg.UUID().String()})
+	if wacSendBlockFlag && !blockOn {
+		logWACRoutingNotEnabled(msg.Channel(), wacRoutingPathSend, logrus.Fields{"msg_uuid": msg.UUID().String()})
+	}
+
+	if blockOn {
 		if blocked, status := h.blockWACSendIfNotOwner(msg, templating); blocked {
 			return status, nil
 		}
@@ -3345,7 +3371,7 @@ func (h *handler) sendCloudAPIWhatsappMsg(ctx context.Context, msg courier.Msg) 
 							if err != nil {
 								return status, nil
 							}
-							if h.failWACSendOnGraph131070(msg, status, respPayload) {
+							if h.failWACSendOnGraph131070(msg, status, respPayload, blockOn) {
 								return status, nil
 							}
 						default:
@@ -3468,7 +3494,7 @@ func (h *handler) sendCloudAPIWhatsappMsg(ctx context.Context, msg courier.Msg) 
 		if err != nil {
 			return status, err
 		}
-		if h.failWACSendOnGraph131070(msg, status, respPayload) {
+		if h.failWACSendOnGraph131070(msg, status, respPayload, blockOn) {
 			return status, nil
 		}
 
@@ -3576,7 +3602,7 @@ func (h *handler) sendCloudAPIWhatsappMsg(ctx context.Context, msg courier.Msg) 
 			if err != nil {
 				return status, err
 			}
-			if h.failWACSendOnGraph131070(msg, status, respPayload) {
+			if h.failWACSendOnGraph131070(msg, status, respPayload, blockOn) {
 				return status, nil
 			}
 		} else if len(products) > 0 {
@@ -3672,7 +3698,7 @@ func (h *handler) sendCloudAPIWhatsappMsg(ctx context.Context, msg courier.Msg) 
 					if err != nil {
 						return status, err
 					}
-					if h.failWACSendOnGraph131070(msg, status, respPayload) {
+					if h.failWACSendOnGraph131070(msg, status, respPayload, blockOn) {
 						return status, nil
 					}
 				}
@@ -3697,7 +3723,7 @@ func (h *handler) sendCloudAPIWhatsappMsg(ctx context.Context, msg courier.Msg) 
 				if err != nil {
 					return status, err
 				}
-				if h.failWACSendOnGraph131070(msg, status, respPayload) {
+				if h.failWACSendOnGraph131070(msg, status, respPayload, blockOn) {
 					return status, nil
 				}
 			}

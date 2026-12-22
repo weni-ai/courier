@@ -170,7 +170,11 @@ func (h *handler) handleIGRequireUserInitiatedDM(ctx context.Context, channel co
 
 	msgOut, _, err := h.Backend().WriteIGDMHandoff(ctx, event, string(kind), extra)
 	if err != nil {
-		logIGDM(logrus.ErrorLevel, "ig_dm_handoff_write_failed", channel, kind, logrus.Fields{"error": err})
+		fields := logrus.Fields{"error": err, "external_id": externalID}
+		if uuid := event.UUID(); uuid != courier.NilMsgUUID {
+			fields["msg_uuid"] = uuid
+		}
+		logIGDM(logrus.ErrorLevel, "ig_dm_handoff_write_failed", channel, kind, fields)
 		return true, nil, err
 	}
 

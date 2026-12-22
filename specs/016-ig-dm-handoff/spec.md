@@ -153,7 +153,7 @@ Structured logrus fields. Logs MUST NOT include the Instagram IGSID, URN, messag
 |---------|-------|------|--------|
 | `ig_dm_secondary_suppressed` | INFO | flag 1 on, flag 2 off, secondary item | `event`, `channel_uuid`, `ig_dm_trigger` |
 | `ig_dm_handoff_recorded` | INFO | both flags on, write committed | `event`, `channel_uuid`, `ig_dm_trigger`, `msg_uuid`, `external_id` (empty string when absent) |
-| `ig_dm_handoff_write_failed` | ERROR | insert or task-push error | `event`, `channel_uuid`, `ig_dm_trigger`, `error` |
+| `ig_dm_handoff_write_failed` | ERROR | insert or task-push error | `event`, `channel_uuid`, `ig_dm_trigger`, `error`, `external_id` (empty string when absent), `msg_uuid` when the message UUID is assigned |
 
 Correlation identifiers: `channel_uuid`, `msg_uuid` when the row exists, `external_id` when a `mid` exists. Sentry receives the existing handler-error path with those fields. Contact UUID is present once `contactForURN` has run; a failure before that (bad URN) has only `channel_uuid`.
 

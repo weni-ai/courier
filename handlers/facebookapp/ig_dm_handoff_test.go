@@ -2,11 +2,13 @@ package facebookapp
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/nyaruka/courier"
 	"github.com/nyaruka/courier/handlers"
 	. "github.com/nyaruka/courier/handlers"
+	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -171,15 +173,19 @@ func TestIGDMHandoffFlags(t *testing.T) {
 		t.Run("write error is HTTP 400", func(t *testing.T) {
 			mb, s := newIGHandoffHarness(t, ch)
 			mb.SetErrorOnIGDMHandoffWrite(true)
+			hook := handlers.CaptureLogs(t)
 			handlers.TestHandlerRequest(t, s, igReceive, nil, string(courier.ReadFile("./testdata/ig/like_heart.json")), nil, 400, handlers.Sp("unable to write ig dm handoff"), addValidSignature)
 			assert.Empty(t, mb.IGDMHandoffs())
+			assertIGDMHandoffWriteFailedLog(t, hook, ch, "like_heart", "external_id")
 		})
 
 		t.Run("queue error is HTTP 400", func(t *testing.T) {
 			mb, s := newIGHandoffHarness(t, ch)
 			mb.SetErrorOnIGDMHandoffQueue(true)
+			hook := handlers.CaptureLogs(t)
 			handlers.TestHandlerRequest(t, s, igReceive, nil, string(courier.ReadFile("./testdata/ig/like_heart.json")), nil, 400, handlers.Sp("unable to queue ig dm handoff"), addValidSignature)
 			assert.Empty(t, mb.IGDMHandoffs())
+			assertIGDMHandoffWriteFailedLog(t, hook, ch, "like_heart", "external_id")
 		})
 	})
 
@@ -252,4 +258,27 @@ func TestIGDMHandoffFlags(t *testing.T) {
 			})
 		}
 	})
+}
+
+func assertIGDMHandoffWriteFailedLog(t *testing.T, hook *handlers.LogCaptureHook, ch courier.Channel, trigger, externalID string) {
+	t.Helper()
+	var failed *logrus.Entry
+	for _, entry := range hook.Entries() {
+		if entry.Data["event"] == "ig_dm_handoff_write_failed" {
+			failed = entry
+			break
+		}
+	}
+	require.NotNil(t, failed)
+	assert.Equal(t, logrus.ErrorLevel, failed.Level)
+	assert.Equal(t, ch.UUID(), failed.Data["channel_uuid"])
+	assert.Equal(t, trigger, failed.Data["ig_dm_trigger"])
+	assert.Equal(t, externalID, failed.Data["external_id"])
+	assert.NotNil(t, failed.Data["error"])
+	blob := failed.Message
+	for key, value := range failed.Data {
+		blob += fmt.Sprint(key, value)
+	}
+	assert.NotContains(t, blob, "5678")
+	assert.NotContains(t, blob, "instagram:")
 }

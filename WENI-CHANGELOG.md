@@ -1,3 +1,7 @@
+1.87.0
+----------
+ * feat: add Instagram DM flags to restrict AI/flows to user-initiated DMs and hand secondary actions to humans
+
 1.86.0
 ----------
  * feat: implement per-channel gate for WhatsApp conversation routing

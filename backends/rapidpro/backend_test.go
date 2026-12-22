@@ -2057,6 +2057,80 @@ func (ts *BackendTestSuite) TestWriteSellerEcho() {
 	ts.Equal(0, count)
 }
 
+func (ts *BackendTestSuite) TestWriteIGDMHandoff() {
+	ctx := context.Background()
+	knChannel := ts.getChannel("KN", "dbc126ed-66bc-4e28-b67b-81dc3327c95d")
+	urn, err := urns.NewInstagramURN("5678")
+	ts.NoError(err)
+	receivedOn := time.Unix(1454119029, 0).UTC()
+
+	rc := ts.b.redisPool.Get()
+	defer rc.Close()
+	beforeActive, err := redis.Int(rc.Do("ZCARD", "msgs:active"))
+	ts.NoError(err)
+
+	incoming := ts.b.NewIncomingMsg(knChannel, urn, "Nice story!").WithExternalID("ig.mid.handoff").WithReceivedOn(receivedOn)
+	msg, isNew, err := ts.b.WriteIGDMHandoff(ctx, incoming, "story_reply", map[string]interface{}{
+		"reply_to": map[string]interface{}{"story": map[string]interface{}{"id": "story-id-123", "url": "https://example.test/story"}},
+	})
+	ts.Require().NoError(err)
+	ts.True(isNew)
+
+	dbMsg := msg.(*DBMsg)
+	reloaded, err := GetMsgByIDWithMetadata(ctx, ts.b, dbMsg.ID())
+	ts.Require().NoError(err)
+	ts.Equal(MsgIncoming, reloaded.Direction_)
+	ts.Equal(courier.MsgPending, reloaded.Status_)
+	ts.Equal(MsgVisible, reloaded.Visibility_)
+	ts.Equal("Nice story!", reloaded.Text_)
+	ts.Equal("ig.mid.handoff", reloaded.ExternalID())
+	ts.Require().NotNil(reloaded.Metadata_)
+	ts.JSONEq(`{"ig_dm_handoff":true,"ig_dm_trigger":"story_reply","reply_to":{"story":{"id":"story-id-123","url":"https://example.test/story"}}}`, string(*reloaded.Metadata_))
+
+	contactKey := fmt.Sprintf("c:%d:%d", dbMsg.OrgID_, dbMsg.ContactID_)
+	data, err := redis.Bytes(rc.Do("LPOP", contactKey))
+	ts.Require().NoError(err)
+
+	var body map[string]interface{}
+	ts.NoError(json.Unmarshal(data, &body))
+	ts.Equal("ig_dm_handoff", body["type"])
+	task := body["task"].(map[string]interface{})
+	ts.Equal("story_reply", task["ig_dm_trigger"])
+	ts.Equal("ig.mid.handoff", task["msg_external_id"])
+	ts.Equal("instagram:5678", task["urn"])
+	ts.Equal(true, task["new_contact"])
+	meta := task["metadata"].(map[string]interface{})
+	ts.Equal(true, meta["ig_dm_handoff"])
+	ts.Equal("story_reply", meta["ig_dm_trigger"])
+	_, hasMsgEventFields := task["new_contact_fields"]
+	ts.False(hasMsgEventFields)
+
+	_, err = redis.Bytes(rc.Do("LPOP", contactKey))
+	ts.Equal(redis.ErrNil, err)
+
+	afterActive, err := redis.Int(rc.Do("ZCARD", "msgs:active"))
+	ts.NoError(err)
+	ts.Equal(beforeActive, afterActive)
+
+	ts.b.WriteExternalIDSeen(incoming)
+	dup := ts.b.NewIncomingMsg(knChannel, urn, "Nice story!").WithExternalID("ig.mid.handoff").WithReceivedOn(receivedOn)
+	dup = ts.b.CheckExternalIDSeen(dup)
+	_, _, err = ts.b.WriteIGDMHandoff(ctx, dup, "story_reply", nil)
+	ts.NoError(err)
+	var dupCount int
+	ts.NoError(ts.b.db.Get(&dupCount, `SELECT count(*) FROM msgs_msg WHERE external_id = $1`, "ig.mid.handoff"))
+	ts.Equal(1, dupCount)
+
+	closed := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	closed.Close()
+	media := ts.b.NewIncomingMsg(knChannel, urn, "").WithExternalID("ig.mid.handoff.s3").WithAttachment(closed.URL)
+	_, _, err = ts.b.WriteIGDMHandoff(ctx, media, "story_mention", nil)
+	ts.Error(err)
+	var mediaCount int
+	ts.NoError(ts.b.db.Get(&mediaCount, `SELECT count(*) FROM msgs_msg WHERE external_id = $1`, "ig.mid.handoff.s3"))
+	ts.Equal(0, mediaCount)
+}
+
 func (ts *BackendTestSuite) TestGetProjectUUIDFromChannelUUID() {
 	ctx := context.Background()
 	channelUUID, _ := courier.NewChannelUUID("dbc126ed-66bc-4e28-b67b-81dc3327222a")

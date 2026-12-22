@@ -181,6 +181,94 @@ func writeSellerEcho(ctx context.Context, b *backend, channel courier.Channel, u
 	return m, isNew, nil
 }
 
+// writeIGDMHandoff inserts an incoming row at status pending and pushes ig_dm_handoff.
+// A download error returns before the insert. The send queue and msg_event are not written.
+func writeIGDMHandoff(ctx context.Context, b *backend, msg courier.Msg, trigger string, extra map[string]interface{}) (courier.Msg, bool, error) {
+	m := msg.(*DBMsg)
+	if m.alreadyWritten {
+		return m, false, nil
+	}
+
+	m.Status_ = courier.MsgPending
+	metadata := courier.IGDMHandoffMetadata(trigger, extra)
+	m.Metadata_ = &metadata
+
+	channel := m.Channel()
+	for i, attachment := range m.Attachments_ {
+		if strings.HasPrefix(attachment, "http") {
+			stored, err := downloadMediaToS3(ctx, b, channel, m.OrgID_, m.UUID_, attachment)
+			if err != nil {
+				return nil, false, err
+			}
+			m.Attachments_[i] = stored
+		}
+	}
+
+	dbChannel := channel.(*DBChannel)
+	contact, err := contactForURN(ctx, b, m.OrgID_, dbChannel, m.URN(), "", "")
+	if err != nil {
+		return nil, false, err
+	}
+	isNew := contact.IsNew_
+	m.ContactID_ = contact.ID_
+	m.ContactURNID_ = contact.URNID_
+
+	tx, err := b.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return m, isNew, err
+	}
+
+	rows, err := tx.NamedQuery(insertMsgSQL, m)
+	if err != nil {
+		tx.Rollback()
+		return m, isNew, err
+	}
+	if !rows.Next() {
+		rows.Close()
+		tx.Rollback()
+		return m, isNew, fmt.Errorf("ig dm handoff insert returned no id")
+	}
+	err = rows.Scan(&m.ID_)
+	closeErr := rows.Close()
+	if err != nil {
+		tx.Rollback()
+		return m, isNew, err
+	}
+	if closeErr != nil {
+		tx.Rollback()
+		return m, isNew, closeErr
+	}
+
+	body := map[string]interface{}{
+		"org_id":          m.OrgID_,
+		"channel_id":      dbChannel.ID(),
+		"contact_id":      contact.ID_,
+		"urn":             m.URN().String(),
+		"urn_id":          m.ContactURNID_,
+		"msg_id":          m.ID_,
+		"msg_uuid":        m.UUID_.String(),
+		"msg_external_id": m.ExternalID(),
+		"text":            m.Text(),
+		"attachments":     m.Attachments(),
+		"metadata":        m.Metadata(),
+		"ig_dm_trigger":   trigger,
+		"new_contact":     isNew,
+		"created_on":      m.CreatedOn_,
+	}
+
+	rc := b.redisPool.Get()
+	err = queueMailroomTask(rc, courier.IGDMHandoffTaskType, m.OrgID_, contact.ID_, body)
+	rc.Close()
+	if err != nil {
+		tx.Rollback()
+		return m, isNew, err
+	}
+	if err = tx.Commit(); err != nil {
+		return m, isNew, err
+	}
+	return m, isNew, nil
+}
+
 // newMsg creates a new DBMsg object with the passed in parameters
 func newMsg(direction MsgDirection, channel courier.Channel, urn urns.URN, text string) *DBMsg {
 	now := time.Now()

@@ -76,6 +76,12 @@ type Backend interface {
 	// The message is not pushed onto the send queue and is not a msg_event.
 	WriteSellerEcho(ctx context.Context, channel Channel, urn urns.URN, text string, attachments []string, externalID string, sentOn time.Time) (Msg, bool, error)
 
+	// WriteIGDMHandoff inserts an incoming message and queues ig_dm_handoff.
+	// The bool is true when this call created the contact. The message is not
+	// a msg_event and is not pushed onto the send queue. An already-written
+	// msg (CheckExternalIDSeen) is a no-op.
+	WriteIGDMHandoff(ctx context.Context, msg Msg, trigger string, extra map[string]interface{}) (Msg, bool, error)
+
 	// NewMsgStatusForID creates a new Status object for the given message id
 	NewMsgStatusForID(Channel, MsgID, MsgStatusValue) MsgStatus
 

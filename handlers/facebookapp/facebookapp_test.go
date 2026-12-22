@@ -52,7 +52,16 @@ var testChannelsIGReplyOnCommentOnly = []courier.Channel{
 }
 
 var testChannelsWAC = []courier.Channel{
-	courier.NewMockChannel("8eb23e93-5ecb-45ba-b726-3b064e0c568c", "WAC", "12345", "", map[string]interface{}{courier.ConfigAuthToken: "a123", "webhook": `{"url": "https://webhook.site", "method": "POST", "headers": {}}`}),
+	courier.NewMockChannel("8eb23e93-5ecb-45ba-b726-3b064e0c568c", "WAC", "12345", "", map[string]interface{}{courier.ConfigAuthToken: "a123", "webhook": `{"url": "https://webhook.site", "method": "POST", "headers": {}}`, "wa_conversation_routing_enabled": true}),
+}
+
+var testChannelWACNotEnabled = courier.NewMockChannel("8eb23e93-5ecb-45ba-b726-3b064e0c5700", "WAC", "67890", "", map[string]interface{}{courier.ConfigAuthToken: "a123", "webhook": `{"url": "https://webhook.site", "method": "POST", "headers": {}}`})
+
+var testChannelWACEnabledOther = courier.NewMockChannel("8eb23e93-5ecb-45ba-b726-3b064e0c5701", "WAC", "54321", "", map[string]interface{}{courier.ConfigAuthToken: "a123", "webhook": `{"url": "https://webhook.site", "method": "POST", "headers": {}}`, "wa_conversation_routing_enabled": true})
+
+// wacFixtureFor reads a WAC fixture and points it at the channel with the given address.
+func wacFixtureFor(path, address string) string {
+	return strings.ReplaceAll(string(courier.ReadFile(path)), `"phone_number_id": "12345"`, fmt.Sprintf(`"phone_number_id": "%s"`, address))
 }
 
 var testCasesFBA = []ChannelHandleTestCase{
@@ -835,7 +844,7 @@ func TestReceiveWACStandbyTranscript(t *testing.T) {
 
 	t.Run("dedup key is per channel", func(t *testing.T) {
 		mb, s := newWACStandbyHarness(t, true)
-		other := courier.NewMockChannel("8eb23e93-5ecb-45ba-b726-3b064e0c5699", "WAC", "99999", "", map[string]interface{}{courier.ConfigAuthToken: "a123"})
+		other := courier.NewMockChannel("8eb23e93-5ecb-45ba-b726-3b064e0c5699", "WAC", "99999", "", map[string]interface{}{courier.ConfigAuthToken: "a123", "wa_conversation_routing_enabled": true})
 		mb.AddChannel(other)
 		body := strings.Replace(string(courier.ReadFile("./testdata/wac/standbyShopperTextWAC.json")), `"phone_number_id": "12345"`, `"phone_number_id": "99999"`, 1)
 		handlers.TestHandlerRequest(t, s, wacReceiveURL, nil, body, nil, 200, nil, addValidSignatureWAC)
@@ -1045,7 +1054,7 @@ func TestReceiveWACMessagesContext(t *testing.T) {
 		assert.Equal(t, "whatsapp:5678", events[0].ContactURN.String())
 		assert.True(t, events[0].OccurredOn.Equal(occurredOn))
 		assert.Equal(t, 1, mb.LenQueuedMsgs())
-		assert.Equal(t, []string{"wa_handover", "msg"}, mb.BackendCalls())
+		assert.Equal(t, []string{"wac_routing_read", "wa_handover", "msg"}, mb.BackendCalls())
 	})
 
 	t.Run("no conversation context queues the msg", func(t *testing.T) {
@@ -1129,7 +1138,7 @@ func TestReceiveWACMessagesContext(t *testing.T) {
 			assert.Equal(t, "AI summary of the conversation.", event.ContextText)
 		}
 		assert.Equal(t, 2, mb.LenQueuedMsgs())
-		assert.Equal(t, []string{"wa_handover", "msg", "wa_handover", "msg"}, mb.BackendCalls())
+		assert.Equal(t, []string{"wac_routing_read", "wa_handover", "msg", "wa_handover", "msg"}, mb.BackendCalls())
 	})
 }
 

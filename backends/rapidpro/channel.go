@@ -160,6 +160,37 @@ func clearLocalChannel(uuid courier.ChannelUUID) {
 	cacheMutex.Unlock()
 }
 
+// wacRoutingReadTimeout bounds the fresh read; a failed read only means routing is off for that request.
+const wacRoutingReadTimeout = 2 * time.Second
+
+const selectWACRoutingEnabledSQL = `
+SELECT COALESCE((config::jsonb) -> $2 = 'true'::jsonb, false)
+  FROM channels_channel
+ WHERE uuid = $1 AND is_active = true`
+
+// RefreshWACRoutingEnabled reads wa_conversation_routing_enabled for the channel from the database, bypassing the
+// local caches, and evicts the channel from them when the value is false.
+func (b *backend) RefreshWACRoutingEnabled(ctx context.Context, channel courier.Channel) (bool, error) {
+	timeout, cancel := context.WithTimeout(ctx, wacRoutingReadTimeout)
+	defer cancel()
+
+	var enabled bool
+	err := b.db.GetContext(timeout, &enabled, selectWACRoutingEnabledSQL, channel.UUID().String(), courier.ConfigWAConversationRoutingEnabled)
+	if err != nil && err != sql.ErrNoRows {
+		return false, err
+	}
+
+	if !enabled {
+		// the cached *DBChannel is shared across goroutines and caches, so it is evicted, never mutated
+		clearLocalChannel(channel.UUID())
+		clearLocalChannelByAddress(channel.ChannelAddress())
+		if token := channel.StringConfigForKey("router_token", ""); token != "" {
+			clearLocalChannelByAddressWithRouterToken(token)
+		}
+	}
+	return enabled, nil
+}
+
 // channels stay cached in memory for 5 minutes
 const localTTL = 5 * time.Minute
 
@@ -378,6 +409,71 @@ func loadChannelByAddressFromDB(ctx context.Context, db *sqlx.DB, channelType co
 
 	// found it, return it
 	return channel, nil
+}
+
+const channelByTypeTTL = 60 * time.Second
+
+const lookupChannelsByTypeSQL = `
+SELECT
+       org_id,
+       ch.id as id,
+       ch.uuid as uuid,
+       ch.name as name,
+       channel_type, schemes,
+       address,
+       ch.country as country,
+       ch.config as config,
+       org.config as org_config,
+       org.is_anon as org_is_anon
+FROM
+       channels_channel ch
+       JOIN orgs_org org on ch.org_id = org.id
+WHERE
+       ch.channel_type = $1 AND
+       ch.is_active = true AND
+       ch.org_id IS NOT NULL
+LIMIT 2000`
+
+type cachedChannelTypeList struct {
+	channels   []*DBChannel
+	expiration time.Time
+}
+
+var cacheByTypeMutex sync.RWMutex
+var channelByTypeCache = make(map[courier.ChannelType]*cachedChannelTypeList)
+
+func getChannelsByType(ctx context.Context, db *sqlx.DB, channelType courier.ChannelType) ([]*DBChannel, error) {
+	cacheByTypeMutex.RLock()
+	cached, found := channelByTypeCache[channelType]
+	cacheByTypeMutex.RUnlock()
+	if found && cached != nil && cached.expiration.After(time.Now()) {
+		return cached.channels, nil
+	}
+
+	channels, err := loadChannelsByTypeFromDB(ctx, db, channelType)
+	if err != nil {
+		return nil, err
+	}
+
+	cacheByTypeMutex.Lock()
+	channelByTypeCache[channelType] = &cachedChannelTypeList{
+		channels:   channels,
+		expiration: time.Now().Add(channelByTypeTTL),
+	}
+	cacheByTypeMutex.Unlock()
+	return channels, nil
+}
+
+func loadChannelsByTypeFromDB(ctx context.Context, db *sqlx.DB, channelType courier.ChannelType) ([]*DBChannel, error) {
+	var channels []*DBChannel
+	err := db.SelectContext(ctx, &channels, lookupChannelsByTypeSQL, channelType)
+	if err != nil {
+		return nil, err
+	}
+	if channels == nil {
+		channels = []*DBChannel{}
+	}
+	return channels, nil
 }
 
 // getCachedChannelByAddress returns a Channel object for the passed in type and address.

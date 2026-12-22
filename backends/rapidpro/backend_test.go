@@ -1978,10 +1978,196 @@ func readMsgFromDB(b *backend, id courier.MsgID) *DBMsg {
 	return m
 }
 
+func (ts *BackendTestSuite) TestWriteSellerEcho() {
+	ctx := context.Background()
+	knChannel := ts.getChannel("KN", "dbc126ed-66bc-4e28-b67b-81dc3327c95d")
+	urn, err := urns.NewWhatsAppURN("15550001501")
+	ts.NoError(err)
+	sentOn := time.Unix(1454119029, 0).UTC()
+
+	rc := ts.b.redisPool.Get()
+	defer rc.Close()
+	beforeActive, err := redis.Int(rc.Do("ZCARD", "msgs:active"))
+	ts.NoError(err)
+
+	msg, isNew, err := ts.b.WriteSellerEcho(ctx, knChannel, urn, "Order is ready", nil, "wamid.seller.echo.db", sentOn)
+	ts.Require().NoError(err)
+	ts.True(isNew)
+
+	dbMsg := msg.(*DBMsg)
+	reloaded, err := GetMsgByIDWithMetadata(ctx, ts.b, dbMsg.ID())
+	ts.Require().NoError(err)
+	ts.Equal(MsgOutgoing, reloaded.Direction_)
+	ts.Equal(courier.MsgSent, reloaded.Status_)
+	ts.Equal(MsgVisible, reloaded.Visibility_)
+	ts.Equal("Order is ready", reloaded.Text_)
+	ts.Equal("wamid.seller.echo.db", reloaded.ExternalID())
+	ts.Require().NotNil(reloaded.SentOn_)
+	ts.True(sentOn.Equal(reloaded.SentOn_.UTC()))
+	ts.Require().NotNil(reloaded.Metadata_)
+	ts.JSONEq(`{"origin":"whatsapp_business_app"}`, string(*reloaded.Metadata_))
+	ts.False(reloaded.HighPriority_)
+	ts.Equal(1, reloaded.MessageCount_)
+
+	var contactName null.String
+	ts.NoError(ts.b.db.Get(&contactName, `SELECT name FROM contacts_contact WHERE id = $1`, dbMsg.ContactID_))
+	ts.Equal("", string(contactName))
+
+	contactKey := fmt.Sprintf("c:%d:%d", dbMsg.OrgID_, dbMsg.ContactID_)
+	data, err := redis.Bytes(rc.Do("LPOP", contactKey))
+	ts.Require().NoError(err)
+
+	var body map[string]interface{}
+	ts.NoError(json.Unmarshal(data, &body))
+	ts.Equal("seller_msg_event", body["type"])
+	task := body["task"].(map[string]interface{})
+	ts.Equal(map[string]interface{}{
+		"org_id":          float64(dbMsg.OrgID_),
+		"channel_id":      float64(dbMsg.ChannelID_),
+		"contact_id":      float64(dbMsg.ContactID_),
+		"urn":             "whatsapp:15550001501",
+		"urn_id":          float64(dbMsg.ContactURNID_),
+		"msg_id":          float64(dbMsg.ID_),
+		"msg_uuid":        dbMsg.UUID_.String(),
+		"msg_external_id": "wamid.seller.echo.db",
+		"text":            "Order is ready",
+		"attachments":     nil,
+		"metadata":        map[string]interface{}{"origin": "whatsapp_business_app"},
+		"new_contact":     true,
+		"occurred_on":     sentOn.Format(time.RFC3339Nano),
+	}, task)
+	_, hasCreatedOn := task["created_on"]
+	ts.False(hasCreatedOn)
+	_, hasNewContactFields := task["new_contact_fields"]
+	ts.False(hasNewContactFields)
+
+	_, err = redis.Bytes(rc.Do("LPOP", contactKey))
+	ts.Equal(redis.ErrNil, err)
+
+	afterActive, err := redis.Int(rc.Do("ZCARD", "msgs:active"))
+	ts.NoError(err)
+	ts.Equal(beforeActive, afterActive)
+
+	closed := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	closed.Close()
+	_, _, err = ts.b.WriteSellerEcho(ctx, knChannel, urn, "photo", []string{closed.URL}, "wamid.seller.echo.s3", sentOn)
+	ts.Error(err)
+	var count int
+	ts.NoError(ts.b.db.Get(&count, `SELECT count(*) FROM msgs_msg WHERE external_id = $1`, "wamid.seller.echo.s3"))
+	ts.Equal(0, count)
+}
+
 func (ts *BackendTestSuite) TestGetProjectUUIDFromChannelUUID() {
 	ctx := context.Background()
 	channelUUID, _ := courier.NewChannelUUID("dbc126ed-66bc-4e28-b67b-81dc3327222a")
 	projectUUID, err := ts.b.GetProjectUUIDFromChannelUUID(ctx, channelUUID)
 	ts.NoError(err)
 	ts.Equal("9bab7353-561c-42f7-860e-e24c86cfb8e6", projectUUID)
+}
+
+func (ts *BackendTestSuite) insertWACRoutingChannel(id int, uuid, address string, active bool, config interface{}) courier.ChannelUUID {
+	_, err := ts.b.db.Exec(`DELETE FROM channels_channel WHERE uuid = $1`, uuid)
+	ts.NoError(err)
+	_, err = ts.b.db.Exec(`
+		INSERT INTO channels_channel("id", "schemes", "is_active", "created_on", "modified_on", "uuid", "channel_type", "address", "org_id", "country", "role", "config")
+		VALUES($1, '{"whatsapp"}', $2, NOW(), NOW(), $3, 'WAC', $4, 1, 'BR', 'SR', $5)`, id, active, uuid, address, config)
+	ts.NoError(err)
+
+	channelUUID, err := courier.NewChannelUUID(uuid)
+	ts.NoError(err)
+	return channelUUID
+}
+
+func wacRoutingCached(uuid courier.ChannelUUID, address courier.ChannelAddress, routerToken string) (byUUID, byAddress, byRouterToken bool) {
+	cacheMutex.RLock()
+	_, byUUID = channelCache[uuid]
+	cacheMutex.RUnlock()
+
+	cacheByAddressMutex.RLock()
+	_, byAddress = channelByAddressCache[address]
+	cacheByAddressMutex.RUnlock()
+
+	cacheByAddressWithRouterTokenMutex.RLock()
+	_, byRouterToken = channelByAddressWithRouterTokenCache[routerToken]
+	cacheByAddressWithRouterTokenMutex.RUnlock()
+	return
+}
+
+func (ts *BackendTestSuite) TestRefreshWACRoutingEnabled() {
+	ctx := context.Background()
+
+	refresh := func(uuid courier.ChannelUUID, address string) (bool, error) {
+		return ts.b.RefreshWACRoutingEnabled(ctx, courier.NewMockChannel(uuid.String(), "WAC", address, "BR", nil))
+	}
+
+	tcs := []struct {
+		label   string
+		id      int
+		uuid    string
+		address string
+		active  bool
+		config  interface{}
+		want    bool
+	}{
+		{"json true", 9141, "a0140000-0000-4000-8000-000000000001", "5501401", true, `{"wa_conversation_routing_enabled": true}`, true},
+		{"key absent", 9142, "a0140000-0000-4000-8000-000000000002", "5501402", true, `{"auth_token": "a123"}`, false},
+		{"json false", 9143, "a0140000-0000-4000-8000-000000000003", "5501403", true, `{"wa_conversation_routing_enabled": false}`, false},
+		{"json null", 9144, "a0140000-0000-4000-8000-000000000004", "5501404", true, `{"wa_conversation_routing_enabled": null}`, false},
+		{"string true", 9145, "a0140000-0000-4000-8000-000000000005", "5501405", true, `{"wa_conversation_routing_enabled": "true"}`, false},
+		{"null config", 9146, "a0140000-0000-4000-8000-000000000006", "5501406", true, nil, false},
+		{"inactive channel", 9147, "a0140000-0000-4000-8000-000000000007", "5501407", false, `{"wa_conversation_routing_enabled": true}`, false},
+	}
+	for _, tc := range tcs {
+		uuid := ts.insertWACRoutingChannel(tc.id, tc.uuid, tc.address, tc.active, tc.config)
+		enabled, err := refresh(uuid, tc.address)
+		ts.NoError(err, tc.label)
+		ts.Equal(tc.want, enabled, tc.label)
+	}
+
+	unknown, err := courier.NewChannelUUID("a0140000-0000-4000-8000-0000000000ff")
+	ts.NoError(err)
+	enabled, err := refresh(unknown, "5501499")
+	ts.NoError(err)
+	ts.False(enabled)
+
+	invalid := ts.insertWACRoutingChannel(9148, "a0140000-0000-4000-8000-000000000008", "5501408", true, `not json`)
+	enabled, err = refresh(invalid, "5501408")
+	ts.Error(err)
+	ts.False(enabled)
+
+	// a false result evicts the channel from the three local caches, a true result keeps it
+	for _, tc := range []struct {
+		label   string
+		id      int
+		uuid    string
+		address string
+		config  string
+		want    bool
+	}{
+		{"disabled", 9149, "a0140000-0000-4000-8000-000000000009", "5501409", `{"router_token": "tok-014-disabled"}`, false},
+		{"enabled", 9150, "a0140000-0000-4000-8000-000000000010", "5501410", `{"router_token": "tok-014-enabled", "wa_conversation_routing_enabled": true}`, true},
+	} {
+		uuid := ts.insertWACRoutingChannel(tc.id, tc.uuid, tc.address, true, tc.config)
+		address := courier.ChannelAddress(tc.address)
+		token := "tok-014-" + tc.label
+
+		channel, err := ts.b.GetChannel(ctx, courier.AnyChannelType, uuid)
+		ts.NoError(err, tc.label)
+		_, err = ts.b.GetChannelByAddress(ctx, courier.AnyChannelType, address)
+		ts.NoError(err, tc.label)
+		_, err = ts.b.GetChannelByAddressWithRouterToken(ctx, courier.AnyChannelType, address, token)
+		ts.NoError(err, tc.label)
+
+		byUUID, byAddress, byRouterToken := wacRoutingCached(uuid, address, token)
+		ts.True(byUUID && byAddress && byRouterToken, tc.label)
+
+		enabled, err := ts.b.RefreshWACRoutingEnabled(ctx, channel)
+		ts.NoError(err, tc.label)
+		ts.Equal(tc.want, enabled, tc.label)
+
+		byUUID, byAddress, byRouterToken = wacRoutingCached(uuid, address, token)
+		ts.Equal(tc.want, byUUID, tc.label)
+		ts.Equal(tc.want, byAddress, tc.label)
+		ts.Equal(tc.want, byRouterToken, tc.label)
+	}
 }

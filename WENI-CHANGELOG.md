@@ -1,3 +1,32 @@
+1.86.0
+----------
+ * feat: implement per-channel gate for WhatsApp conversation routing
+
+1.85.0
+----------
+ * feat: add support for persisting WAC seller echoes
+
+1.84.1
+----------
+ * feat: match national-format TPH DIDs
+
+1.84.0
+----------
+ * feat: implement failure reason handling for template messages
+
+1.83.0
+----------
+ * feat: add opt-in OAuth2 access token refresh for E2 channels (token_refresh_enabled)
+ * feat: redact the Authorization header in E2 send logs
+
+1.82.2
+----------
+ * fix: decode JSON escapes in message metadata strings for WWC catalog messages
+
+1.82.1
+----------
+ * chore: update speckit to vtex-cx-engineering 1.2.0 and add vtex-cx-review
+
 1.82.0
 ----------
  * feat: send WAC handover context to Nexus on control_passed

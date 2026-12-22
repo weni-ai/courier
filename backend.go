@@ -30,6 +30,9 @@ type Backend interface {
 	// GetChannelByAddress returns the channel with the passed in type and address
 	GetChannelByAddress(context.Context, ChannelType, ChannelAddress) (Channel, error)
 
+	// GetChannelsByType returns active channels with the passed in type.
+	GetChannelsByType(context.Context, ChannelType) ([]Channel, error)
+
 	// GetChannelByAddressWithRouterToken returns the channel with the passed in type and address and a value from config by key
 	GetChannelByAddressWithRouterToken(context.Context, ChannelType, ChannelAddress, string) (Channel, error)
 
@@ -68,6 +71,11 @@ type Backend interface {
 	// WriteMsg writes the passed in message to our backend
 	WriteMsg(context.Context, Msg) error
 
+	// WriteSellerEcho inserts an outgoing message at status sent and queues
+	// seller_msg_event. The bool is true when this call created the contact.
+	// The message is not pushed onto the send queue and is not a msg_event.
+	WriteSellerEcho(ctx context.Context, channel Channel, urn urns.URN, text string, attachments []string, externalID string, sentOn time.Time) (Msg, bool, error)
+
 	// NewMsgStatusForID creates a new Status object for the given message id
 	NewMsgStatusForID(Channel, MsgID, MsgStatusValue) MsgStatus
 
@@ -98,6 +106,15 @@ type Backend interface {
 	// HasPendingWAConversationHandover returns whether an unconsumed wa_conversation_handover row with
 	// non-empty context exists for the channel and URN. It never creates a contact.
 	HasPendingWAConversationHandover(context.Context, ChannelUUID, urns.URN) (bool, error)
+
+	// RefreshWACRoutingEnabled reads wa_conversation_routing_enabled for the channel directly from the
+	// database, bypassing the local channel caches. When the value is false it evicts the channel from
+	// those caches so later lookups reload it. An unknown or inactive channel returns false and no error.
+	RefreshWACRoutingEnabled(ctx context.Context, channel Channel) (bool, error)
+
+	// DeletePendingWAConversationHandovers deletes the channel's wa_conversation_handover rows that
+	// have not been consumed, in bounded batches, and returns how many were deleted.
+	DeletePendingWAConversationHandovers(ctx context.Context, channelUUID ChannelUUID) (int64, error)
 
 	// PopNextOutgoingMsg returns the next message that needs to be sent, callers should call MarkOutgoingMsgComplete with the
 	// returned message when they have dealt with the message (regardless of whether it was sent or not)

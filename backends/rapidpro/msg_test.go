@@ -1,6 +1,7 @@
 package rapidpro
 
 import (
+	"database/sql"
 	"encoding/json"
 	"testing"
 
@@ -131,4 +132,105 @@ func TestDBMsg_WithNewContactFields(t *testing.T) {
 	msg4.WithNewContactFields(map[string]string{"key": "value"}).WithContactName("Test Name")
 	assert.Equal(t, "value", msg4.NewContactFields()["key"])
 	assert.Equal(t, "Test Name", msg4.ContactName())
+}
+
+func TestDBMsg_MetadataStringAccessorsJSON(t *testing.T) {
+	queuePayload := `{
+		"status": "Q",
+		"direction": "O",
+		"text": "",
+		"org_id": 1,
+		"channel_id": 10,
+		"metadata": {
+			"header": "Header\n\"Quoted\"",
+			"header_text": "Geladeiras \"127V\"\nC:\\catalogo",
+			"body": "linha 1\n\nlinha 2\n\"oi\" C:\\pasta ç \u2022 ã • fim",
+			"footer": "Oferta\tvalida\r\nhoje",
+			"action": "Ver \"opções\""
+		}
+	}`
+
+	msg := &DBMsg{}
+	err := json.Unmarshal([]byte(queuePayload), msg)
+	assert.NoError(t, err)
+	assert.Equal(t, "", msg.Text())
+	assert.Equal(t, "Header\n\"Quoted\"", msg.Header())
+	assert.Equal(t, "Geladeiras \"127V\"\nC:\\catalogo", msg.HeaderText())
+	assert.Equal(t, "linha 1\n\nlinha 2\n\"oi\" C:\\pasta ç • ã • fim", msg.Body())
+	assert.Equal(t, "Oferta\tvalida\r\nhoje", msg.Footer())
+	assert.Equal(t, "Ver \"opções\"", msg.Action())
+}
+
+func TestDBMsg_MetadataStringAccessorsEdgeCases(t *testing.T) {
+	rawPtr := func(s string) *json.RawMessage {
+		raw := json.RawMessage(s)
+		return &raw
+	}
+
+	tests := []struct {
+		name     string
+		metadata *json.RawMessage
+	}{
+		{name: "nil pointer", metadata: nil},
+		{name: "empty raw message", metadata: rawPtr(``)},
+		{name: "missing keys", metadata: rawPtr(`{"other":"value"}`)},
+		{name: "null values", metadata: rawPtr(`{"header":null,"header_text":null,"body":null,"footer":null,"action":null}`)},
+		{name: "non-string values", metadata: rawPtr(`{"header":123,"header_text":true,"body":["a"],"footer":{"k":"v"},"action":false}`)},
+		{name: "malformed json", metadata: rawPtr(`{"body":"broken`)},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			msg := &DBMsg{Metadata_: tt.metadata}
+			assert.Equal(t, "", msg.Header())
+			assert.Equal(t, "", msg.HeaderText())
+			assert.Equal(t, "", msg.Body())
+			assert.Equal(t, "", msg.Footer())
+			assert.Equal(t, "", msg.Action())
+		})
+	}
+
+	// Queue JSON with explicit null metadata unmarshals Metadata_ as nil without panicking.
+	msgNull := &DBMsg{}
+	err := json.Unmarshal([]byte(`{"status":"Q","direction":"O","text":"","org_id":1,"channel_id":10,"metadata":null}`), msgNull)
+	assert.NoError(t, err)
+	assert.Equal(t, "", msgNull.Header())
+	assert.Equal(t, "", msgNull.HeaderText())
+	assert.Equal(t, "", msgNull.Body())
+	assert.Equal(t, "", msgNull.Footer())
+	assert.Equal(t, "", msgNull.Action())
+}
+
+type fakeMetadataMsgRow struct {
+	metadata sql.NullString
+}
+
+func (r fakeMetadataMsgRow) Scan(dest ...interface{}) error {
+	metaDest := dest[len(dest)-1].(*sql.NullString)
+	*metaDest = r.metadata
+	return nil
+}
+
+func TestDBMsg_MetadataStringAccessorsScannedRow(t *testing.T) {
+	metadataJSON := `{"header":"Header\n\"Quoted\"","header_text":"Geladeiras \"127V\"\nC:\\catalogo","body":"linha 1\n\nlinha 2\n\"oi\" C:\\pasta ç \u2022 ã","footer":"Oferta\tvalida","action":"Ver \"opções\""}`
+
+	msg, err := scanDBMsgWithMetadata(fakeMetadataMsgRow{
+		metadata: sql.NullString{String: metadataJSON, Valid: true},
+	})
+	assert.NoError(t, err)
+	assert.Equal(t, "Header\n\"Quoted\"", msg.Header())
+	assert.Equal(t, "Geladeiras \"127V\"\nC:\\catalogo", msg.HeaderText())
+	assert.Equal(t, "linha 1\n\nlinha 2\n\"oi\" C:\\pasta ç • ã", msg.Body())
+	assert.Equal(t, "Oferta\tvalida", msg.Footer())
+	assert.Equal(t, "Ver \"opções\"", msg.Action())
+
+	msgNull, err := scanDBMsgWithMetadata(fakeMetadataMsgRow{
+		metadata: sql.NullString{Valid: false},
+	})
+	assert.NoError(t, err)
+	assert.Equal(t, "", msgNull.Header())
+	assert.Equal(t, "", msgNull.HeaderText())
+	assert.Equal(t, "", msgNull.Body())
+	assert.Equal(t, "", msgNull.Footer())
+	assert.Equal(t, "", msgNull.Action())
 }

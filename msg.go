@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nyaruka/null"
-
+	"github.com/buger/jsonparser"
 	"github.com/gofrs/uuid"
 	"github.com/nyaruka/gocommon/urns"
+	"github.com/nyaruka/null"
 )
 
 // ErrMsgNotFound is returned when trying to queue the status for a Msg that doesn't exit
@@ -189,6 +189,20 @@ type ButtonComponent struct {
 type ButtonParam struct {
 	Type string `json:"type"`
 	Text string `json:"text"`
+}
+
+// MetadataString extracts and JSON-unescapes a string field from message metadata.
+// Missing keys, null, non-string values, or malformed JSON map to "" per the Msg
+// accessor contract so outbound sends never emit raw JSON tokens like "null" or panic.
+func MetadataString(raw json.RawMessage, key string) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	val, err := jsonparser.GetString(raw, key)
+	if err != nil {
+		return ""
+	}
+	return val
 }
 
 // ButtonsFromMetadata decodes metadata.buttons without panicking on extra or missing keys.

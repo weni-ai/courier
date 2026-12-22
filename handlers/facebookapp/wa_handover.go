@@ -387,6 +387,7 @@ func logMessagingHandoverReceived(channel courier.Channel, fields logrus.Fields)
 func (h *handler) processMessagingHandover(
 	ctx context.Context,
 	channel courier.Channel,
+	gate *wacRoutingGate,
 	value wacHandoverValue,
 	entryTime int64,
 	w http.ResponseWriter,
@@ -407,7 +408,12 @@ func (h *handler) processMessagingHandover(
 		return "", handlers.WriteAndLogRequestError(ctx, h, channel, w, r, err)
 	}
 
-	if channel.ChannelType() == "WAC" {
+	wacRouting := channel.ChannelType() == "WAC" && gate.enabled(ctx, wacRoutingPathHandovers, nil)
+	if channel.ChannelType() == "WAC" && !wacRouting {
+		logWACRoutingNotEnabled(channel, wacRoutingPathHandovers, logrus.Fields{"handover_type": value.Type})
+	}
+
+	if wacRouting {
 		state := wacThreadOwnerStateOwner
 		if value.Type == wacHandoverTypeControlTaken {
 			state = wacThreadOwnerStateNone
@@ -425,7 +431,7 @@ func (h *handler) processMessagingHandover(
 		return "control_taken recorded", nil
 	}
 
-	if channel.ChannelType() == "WAC" {
+	if wacRouting {
 		return h.processWACControlPassed(ctx, channel, urn, value, occurredOn)
 	}
 

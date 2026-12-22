@@ -317,6 +317,7 @@ type moPayload struct {
 				ConversationContext *wacConversationContext   `json:"conversation_context"`
 				Standby             json.RawMessage           `json:"standby,omitempty"`
 				Contacts            []moWACValueContact       `json:"contacts"`
+				MessageEchoes       []wacSellerEcho           `json:"message_echoes"`
 				Messages            []struct {
 					ID               string `json:"id"`
 					From             string `json:"from"`
@@ -432,6 +433,13 @@ type moPayload struct {
 						Billable     bool   `json:"billable"`
 						Category     string `json:"category"`
 					} `json:"pricing"`
+					Errors []struct {
+						Code      int    `json:"code"`
+						Title     string `json:"title"`
+						ErrorData struct {
+							Details string `json:"details"`
+						} `json:"error_data"`
+					} `json:"errors"`
 				} `json:"statuses"`
 				Errors []struct {
 					Code  int    `json:"code"`
@@ -630,6 +638,49 @@ func processWACButtonMetadata(button *struct {
 type bsuidUpdate struct {
 	Previous string
 	Current  string
+}
+
+// resolveWhatsAppContactURNs resolves the shopper from a phone identifier and a BSUID.
+// primary is preferred. When both are set and a contact exists only for the BSUID, the phone
+// is attached to that contact. An AddURNtoContact failure is logged and does not fail the call.
+func (h *handler) resolveWhatsAppContactURNs(ctx context.Context, channel courier.Channel, r *http.Request, primary, secondary string) (urns.URN, urns.URN, error) {
+	if primary != "" && secondary != "" {
+		// Both phone number and BSUID are present. The phone number is always the
+		// contact's preferred URN, so the message is attributed to it: writing the
+		// message promotes its URN to the contact's default (highest priority). The
+		// BSUID is kept as a secondary URN so the contact stays reachable if the
+		// phone number changes.
+		phoneURN, phoneErr := urns.NewWhatsAppURN(primary)
+		if phoneErr != nil {
+			return urns.NilURN, urns.NilURN, phoneErr
+		}
+		bsuidURN, bsuidErr := urns.NewWhatsAppURN(secondary)
+		if bsuidErr != nil {
+			return urns.NilURN, urns.NilURN, bsuidErr
+		}
+
+		// If a contact already exists only under the BSUID (phone-number-sharing
+		// flow, where the phone number is revealed for the first time), attach the
+		// phone number to that existing contact before writing the message so we
+		// don't create a duplicate contact.
+		if bsuidContact, bsuidContactErr := h.Backend().FindContact(ctx, channel, bsuidURN); bsuidContactErr == nil {
+			if _, phoneContactErr := h.Backend().FindContact(ctx, channel, phoneURN); phoneContactErr != nil {
+				if _, addErr := h.Backend().AddURNtoContact(ctx, channel, bsuidContact, phoneURN); addErr != nil {
+					courier.LogRequestError(r, channel, fmt.Errorf("unable to add phone URN to existing BSUID contact: %v", addErr))
+				}
+			}
+		}
+		return phoneURN, bsuidURN, nil
+	}
+	if primary != "" {
+		urn, err := urns.NewWhatsAppURN(primary)
+		return urn, urns.NilURN, err
+	}
+	if secondary != "" {
+		urn, err := urns.NewWhatsAppURN(secondary)
+		return urn, urns.NilURN, err
+	}
+	return urns.NilURN, urns.NilURN, errors.New("no sender identifier in message")
 }
 
 // replaceWhatsAppBSUIDOnContact swaps any existing WhatsApp BSUID on the contact for newBSUID.
@@ -1126,6 +1177,8 @@ func (h *handler) processCloudWhatsAppPayload(ctx context.Context, channel couri
 	var contactNames = make(map[string]string)
 	var contactUsernames = make(map[string]string)
 
+	gate := newWACRoutingGate(h, channel)
+
 	// for each entry
 	for _, entry := range payload.Entry {
 		if len(entry.Changes) == 0 {
@@ -1149,6 +1202,11 @@ func (h *handler) processCloudWhatsAppPayload(ctx context.Context, channel couri
 				courier.MarkChannelLogBodyOmitted(ctx)
 				if !h.Server().Config().EnableWACStandbyContext {
 					logrus.WithField("channel_uuid", channel.UUID()).Info("ignoring standby webhook")
+					data = append(data, courier.NewInfoData("ignoring standby webhook"))
+					continue
+				}
+				if channel.ChannelType() == "WAC" && !gate.enabled(ctx, wacRoutingPathStandby, nil) {
+					logWACRoutingNotEnabled(channel, wacRoutingPathStandby, nil)
 					data = append(data, courier.NewInfoData("ignoring standby webhook"))
 					continue
 				}
@@ -1182,7 +1240,7 @@ func (h *handler) processCloudWhatsAppPayload(ctx context.Context, channel couri
 			if change.Field == wacMessagingHandoversField {
 				handoverContacts := wacHandoverContactsFromValueContacts(change.Value.Contacts)
 
-				info, err := h.processMessagingHandover(ctx, channel, wacHandoverValue{
+				info, err := h.processMessagingHandover(ctx, channel, gate, wacHandoverValue{
 					Timestamp:           change.Value.Timestamp,
 					Type:                change.Value.Type,
 					Sender:              change.Value.Sender,
@@ -1195,6 +1253,29 @@ func (h *handler) processCloudWhatsAppPayload(ctx context.Context, channel couri
 				}
 				data = append(data, courier.NewInfoData(info))
 				continue
+			}
+
+			if channel.ChannelType() == "WAC" {
+				switch change.Field {
+				case wacHistoryField:
+					courier.MarkChannelLogBodyOmitted(ctx)
+					data = append(data, courier.NewInfoData("ignoring history webhook"))
+					continue
+				case wacAppStateSyncField:
+					courier.MarkChannelLogBodyOmitted(ctx)
+					data = append(data, courier.NewInfoData("ignoring smb_app_state_sync webhook"))
+					continue
+				case wacSellerEchoField:
+					courier.MarkChannelLogBodyOmitted(ctx)
+					infos, echoErr := h.processWACSellerEchoes(ctx, channel, change.Value.MessageEchoes, r)
+					if echoErr != nil {
+						return nil, nil, echoErr
+					}
+					for _, info := range infos {
+						data = append(data, courier.NewInfoData(info))
+					}
+					continue
+				}
 			}
 
 			for _, contact := range change.Value.Contacts {
@@ -1217,7 +1298,19 @@ func (h *handler) processCloudWhatsAppPayload(ctx context.Context, channel couri
 				}
 			}
 
-			pendingHandoverContext := resolveWACMessagesPendingContext(channel.ChannelType(), change.Field, change.Value.ConversationContext, change.Value.Contacts)
+			// evaluated before the per-message loop so a cleanup on a detected disable finishes before WriteMsg
+			wacRoutingEnabled := false
+			if channel.ChannelType() == "WAC" && change.Field == "messages" && len(change.Value.Messages) > 0 {
+				wacRoutingEnabled = gate.enabled(ctx, wacRoutingPathMessages, logrus.Fields{"external_id": change.Value.Messages[0].ID})
+				if !wacRoutingEnabled {
+					logWACRoutingNotEnabled(channel, wacRoutingPathMessages, nil)
+				}
+			}
+
+			var pendingHandoverContext wacMessagesPendingContext
+			if wacRoutingEnabled {
+				pendingHandoverContext = resolveWACMessagesPendingContext(channel.ChannelType(), change.Field, change.Value.ConversationContext, change.Value.Contacts)
+			}
 
 			for _, msg := range change.Value.Messages {
 				// create our date from the timestamp
@@ -1227,50 +1320,12 @@ func (h *handler) processCloudWhatsAppPayload(ctx context.Context, channel couri
 				}
 				date := time.Unix(ts, 0).UTC()
 
-				var urn urns.URN
-				var secondaryURN urns.URN
-				if msg.From != "" && msg.FromUserID != "" {
-					// Both phone number and BSUID are present. The phone number is always the
-					// contact's preferred URN, so the message is attributed to it: writing the
-					// message promotes its URN to the contact's default (highest priority). The
-					// BSUID is kept as a secondary URN so the contact stays reachable if the
-					// phone number changes.
-					phoneURN, phoneErr := urns.NewWhatsAppURN(msg.From)
-					if phoneErr != nil {
-						return nil, nil, handlers.WriteAndLogRequestError(ctx, h, channel, w, r, phoneErr)
-					}
-					bsuidURN, bsuidErr := urns.NewWhatsAppURN(msg.FromUserID)
-					if bsuidErr != nil {
-						return nil, nil, handlers.WriteAndLogRequestError(ctx, h, channel, w, r, bsuidErr)
-					}
-
-					// If a contact already exists only under the BSUID (phone-number-sharing
-					// flow, where the phone number is revealed for the first time), attach the
-					// phone number to that existing contact before writing the message so we
-					// don't create a duplicate contact.
-					if bsuidContact, bsuidContactErr := h.Backend().FindContact(ctx, channel, bsuidURN); bsuidContactErr == nil {
-						if _, phoneContactErr := h.Backend().FindContact(ctx, channel, phoneURN); phoneContactErr != nil {
-							if _, addErr := h.Backend().AddURNtoContact(ctx, channel, bsuidContact, phoneURN); addErr != nil {
-								courier.LogRequestError(r, channel, fmt.Errorf("unable to add phone URN to existing BSUID contact: %v", addErr))
-							}
-						}
-					}
-
-					urn = phoneURN
-					secondaryURN = bsuidURN
-				} else if msg.From != "" {
-					urn, err = urns.NewWhatsAppURN(msg.From)
-				} else if msg.FromUserID != "" {
-					urn, err = urns.NewWhatsAppURN(msg.FromUserID)
-				} else {
-					return nil, nil, handlers.WriteAndLogRequestError(ctx, h, channel, w, r,
-						errors.New("no sender identifier in message"))
-				}
+				urn, secondaryURN, err := h.resolveWhatsAppContactURNs(ctx, channel, r, msg.From, msg.FromUserID)
 				if err != nil {
 					return nil, nil, handlers.WriteAndLogRequestError(ctx, h, channel, w, r, err)
 				}
 
-				if channel.ChannelType() == "WAC" && change.Field == "messages" {
+				if wacRoutingEnabled {
 					rc := h.Backend().RedisPool().Get()
 					_, applyErr := applyWACThreadOwner(rc, channel.UUID(), urn, date.Unix(), wacThreadOwnerStateOwner, wacThreadOwnerModeUpdate, "messages")
 					rc.Close()
@@ -1519,6 +1574,12 @@ func (h *handler) processCloudWhatsAppPayload(ctx context.Context, channel couri
 					recipientID = status.RecipientUserID
 				}
 
+				failureReason := ""
+				if msgStatus == courier.MsgFailed && len(status.Errors) > 0 {
+					first := status.Errors[0]
+					failureReason = courier.FailureReasonFromParts(first.Code, first.Title, first.ErrorData.Details)
+				}
+
 				if (msgStatus == courier.MsgDelivered || msgStatus == courier.MsgRead) &&
 					channel.Address() != h.Server().Config().WhatsappCloudDemoAddress {
 
@@ -1576,6 +1637,12 @@ func (h *handler) processCloudWhatsAppPayload(ctx context.Context, channel couri
 									templateType,
 									0,
 								)
+								if msgStatus == courier.MsgFailed {
+									if failureReason != "" {
+										statusMsg.Metadata = &templates.FailureMetadata{FailureReason: failureReason}
+									}
+									courier.LogFailedStatusPublished(channel.UUID().String(), status.ID, "", "templates", templates.RoutingKeyStatus, failureReason != "")
+								}
 								h.Server().Templates().SendAsync(statusMsg, templates.RoutingKeyStatus, nil, nil)
 							}
 						}
@@ -2931,7 +2998,14 @@ func (h *handler) sendCloudAPIWhatsappMsg(ctx context.Context, msg courier.Msg) 
 	}
 	isMarketingTemplate := templating != nil && strings.ToUpper(templating.Template.Category) == "MARKETING"
 
-	if msg.Channel().ChannelType() == "WAC" && h.Server().Config().EnableWACSendOwnershipBlock {
+	// the flag is checked before the key so the key is never read while the kill switch is off
+	wacSendBlockFlag := msg.Channel().ChannelType() == "WAC" && h.Server().Config().EnableWACSendOwnershipBlock
+	blockOn := wacSendBlockFlag && newWACRoutingGate(h, msg.Channel()).enabled(ctx, wacRoutingPathSend, logrus.Fields{"msg_uuid": msg.UUID().String()})
+	if wacSendBlockFlag && !blockOn {
+		logWACRoutingNotEnabled(msg.Channel(), wacRoutingPathSend, logrus.Fields{"msg_uuid": msg.UUID().String()})
+	}
+
+	if blockOn {
 		if blocked, status := h.blockWACSendIfNotOwner(msg, templating); blocked {
 			return status, nil
 		}
@@ -3297,7 +3371,7 @@ func (h *handler) sendCloudAPIWhatsappMsg(ctx context.Context, msg courier.Msg) 
 							if err != nil {
 								return status, nil
 							}
-							if h.failWACSendOnGraph131070(msg, status, respPayload) {
+							if h.failWACSendOnGraph131070(msg, status, respPayload, blockOn) {
 								return status, nil
 							}
 						default:
@@ -3420,7 +3494,7 @@ func (h *handler) sendCloudAPIWhatsappMsg(ctx context.Context, msg courier.Msg) 
 		if err != nil {
 			return status, err
 		}
-		if h.failWACSendOnGraph131070(msg, status, respPayload) {
+		if h.failWACSendOnGraph131070(msg, status, respPayload, blockOn) {
 			return status, nil
 		}
 
@@ -3528,7 +3602,7 @@ func (h *handler) sendCloudAPIWhatsappMsg(ctx context.Context, msg courier.Msg) 
 			if err != nil {
 				return status, err
 			}
-			if h.failWACSendOnGraph131070(msg, status, respPayload) {
+			if h.failWACSendOnGraph131070(msg, status, respPayload, blockOn) {
 				return status, nil
 			}
 		} else if len(products) > 0 {
@@ -3624,7 +3698,7 @@ func (h *handler) sendCloudAPIWhatsappMsg(ctx context.Context, msg courier.Msg) 
 					if err != nil {
 						return status, err
 					}
-					if h.failWACSendOnGraph131070(msg, status, respPayload) {
+					if h.failWACSendOnGraph131070(msg, status, respPayload, blockOn) {
 						return status, nil
 					}
 				}
@@ -3649,7 +3723,7 @@ func (h *handler) sendCloudAPIWhatsappMsg(ctx context.Context, msg courier.Msg) 
 				if err != nil {
 					return status, err
 				}
-				if h.failWACSendOnGraph131070(msg, status, respPayload) {
+				if h.failWACSendOnGraph131070(msg, status, respPayload, blockOn) {
 					return status, nil
 				}
 			}

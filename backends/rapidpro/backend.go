@@ -422,6 +422,14 @@ func (b *backend) WriteSellerEcho(ctx context.Context, channel courier.Channel, 
 	return writeSellerEcho(timeout, b, channel, urn, text, attachments, externalID, sentOn)
 }
 
+// WriteIGDMHandoff inserts an incoming Instagram secondary DM and queues ig_dm_handoff under the backend timeout.
+func (b *backend) WriteIGDMHandoff(ctx context.Context, msg courier.Msg, trigger string, extra map[string]interface{}) (courier.Msg, bool, error) {
+	timeout, cancel := context.WithTimeout(ctx, backendTimeout)
+	defer cancel()
+
+	return writeIGDMHandoff(timeout, b, msg, trigger, extra)
+}
+
 // WriteMsg writes the passed in message to our store
 func (b *backend) WriteMsg(ctx context.Context, m courier.Msg) error {
 	// Check if this is an action from context

@@ -34,17 +34,20 @@ func envOr(key, fallback string) string {
 
 // MockBackend is a mocked version of a backend which doesn't require a real database or cache
 type MockBackend struct {
-	channels               map[ChannelUUID]Channel
-	channelsByAddress      map[ChannelAddress]Channel
-	contacts               map[urns.URN]Contact
-	queueMsgs              []Msg
-	errorOnQueue           bool
-	errorOnWAHandover      bool
-	errorOnSellerEchoWrite bool
-	errorOnSellerEchoQueue bool
-	sellerEchoes           []SellerEcho
-	msgLoop                bool
-	backendCalls           []string
+	channels                map[ChannelUUID]Channel
+	channelsByAddress       map[ChannelAddress]Channel
+	contacts                map[urns.URN]Contact
+	queueMsgs               []Msg
+	errorOnQueue            bool
+	errorOnWAHandover       bool
+	errorOnSellerEchoWrite  bool
+	errorOnSellerEchoQueue  bool
+	sellerEchoes            []SellerEcho
+	errorOnIGDMHandoffWrite bool
+	errorOnIGDMHandoffQueue bool
+	igDMHandoffs            []IGDMHandoff
+	msgLoop                 bool
+	backendCalls            []string
 
 	// pendingWAHandovers mirrors unconsumed wa_conversation_handover rows with non-empty context,
 	// keyed "<channelUUID>|<urnIdentity>".
@@ -462,6 +465,95 @@ func (mb *MockBackend) WriteSellerEcho(ctx context.Context, channel Channel, urn
 	mb.backendCalls = append(mb.backendCalls, "seller_echo")
 	mb.lastContactName = ""
 	return msg, newContact, nil
+}
+
+// IGDMHandoff is one Instagram DM handoff recorded by MockBackend.
+type IGDMHandoff struct {
+	URN         urns.URN
+	Text        string
+	Attachments []string
+	ExternalID  string
+	ReceivedOn  time.Time
+	Trigger     string
+	Metadata    json.RawMessage
+	NewContact  bool
+	Contact     Contact
+	Msg         Msg
+}
+
+// SetErrorOnIGDMHandoffWrite makes the next WriteIGDMHandoff fail before recording.
+func (mb *MockBackend) SetErrorOnIGDMHandoffWrite(shouldError bool) {
+	mb.mutex.Lock()
+	defer mb.mutex.Unlock()
+	mb.errorOnIGDMHandoffWrite = shouldError
+}
+
+// SetErrorOnIGDMHandoffQueue makes the next WriteIGDMHandoff fail before recording.
+func (mb *MockBackend) SetErrorOnIGDMHandoffQueue(shouldError bool) {
+	mb.mutex.Lock()
+	defer mb.mutex.Unlock()
+	mb.errorOnIGDMHandoffQueue = shouldError
+}
+
+// IGDMHandoffs returns the Instagram DM handoffs recorded by WriteIGDMHandoff.
+func (mb *MockBackend) IGDMHandoffs() []IGDMHandoff {
+	mb.mutex.RLock()
+	defer mb.mutex.RUnlock()
+	out := make([]IGDMHandoff, len(mb.igDMHandoffs))
+	copy(out, mb.igDMHandoffs)
+	return out
+}
+
+// WriteIGDMHandoff records an Instagram secondary DM without queueing it as a msg_event.
+func (mb *MockBackend) WriteIGDMHandoff(ctx context.Context, msg Msg, trigger string, extra map[string]interface{}) (Msg, bool, error) {
+	mb.mutex.Lock()
+	defer mb.mutex.Unlock()
+
+	m := msg.(*mockMsg)
+	if m.alreadyWritten {
+		return m, false, nil
+	}
+	if mb.errorOnIGDMHandoffWrite {
+		return nil, false, errors.New("unable to write ig dm handoff")
+	}
+	if mb.errorOnIGDMHandoffQueue {
+		return nil, false, errors.New("unable to queue ig dm handoff")
+	}
+
+	urn := m.URN()
+	contact, found := mb.contacts[urn]
+	newContact := !found
+	if !found {
+		uuid, _ := NewContactUUID(string(uuids.New()))
+		contact = &mockContact{m.Channel(), urn, "", uuid}
+		mb.contacts[urn] = contact
+	}
+
+	var storedAttachments []string
+	if m.attachments != nil {
+		storedAttachments = append([]string(nil), m.attachments...)
+	}
+	metadata := IGDMHandoffMetadata(trigger, extra)
+	m.metadata = metadata
+	receivedOn := time.Time{}
+	if m.receivedOn != nil {
+		receivedOn = *m.receivedOn
+	}
+	mb.igDMHandoffs = append(mb.igDMHandoffs, IGDMHandoff{
+		URN:         urn,
+		Text:        m.text,
+		Attachments: storedAttachments,
+		ExternalID:  m.externalID,
+		ReceivedOn:  receivedOn,
+		Trigger:     trigger,
+		Metadata:    metadata,
+		NewContact:  newContact,
+		Contact:     contact,
+		Msg:         m,
+	})
+	mb.backendCalls = append(mb.backendCalls, "ig_dm_handoff")
+	mb.lastContactName = ""
+	return m, newContact, nil
 }
 
 // WriteMsg queues the passed in message internally

@@ -70,6 +70,16 @@ const (
 	// when forwarding is enabled. false (default) replies as a private DM; true replies
 	// as a public comment on the post. Has no effect when ConfigForwardComments is false.
 	ConfigReplyOnComment = "reply_on_comment"
+
+	// ConfigRequireUserInitiatedDM, when a JSON boolean true on an IG channel, sends only
+	// user-initiated DMs through WriteMsg / WriteChannelEvent (the AI/flows path).
+	// Absent, false, or any non-boolean value is legacy behaviour.
+	ConfigRequireUserInitiatedDM = "require_user_initiated_dm"
+
+	// ConfigRouteSecondaryDMToHuman has no effect unless ConfigRequireUserInitiatedDM is
+	// true. When both are JSON boolean true, secondary IG messaging actions are persisted
+	// and queued as ig_dm_handoff instead of msg_event / new_conversation / referral.
+	ConfigRouteSecondaryDMToHuman = "route_secondary_dm_to_human"
 )
 
 // ChannelType is our typing of the two char channel types

@@ -249,6 +249,73 @@ type User struct {
 	ID string `json:"id"`
 }
 
+// moMessaging is one item of entry.messaging on a page or instagram webhook.
+type moMessaging struct {
+	Sender    Sender `json:"sender"`
+	Recipient User   `json:"recipient"`
+	Timestamp int64  `json:"timestamp"`
+
+	OptIn *struct {
+		Ref     string `json:"ref"`
+		UserRef string `json:"user_ref"`
+	} `json:"optin"`
+
+	Referral *struct {
+		Ref    string `json:"ref"`
+		Source string `json:"source"`
+		Type   string `json:"type"`
+		AdID   string `json:"ad_id"`
+	} `json:"referral"`
+
+	Postback *struct {
+		MID      string `json:"mid"`
+		Title    string `json:"title"`
+		Payload  string `json:"payload"`
+		Referral struct {
+			Ref    string `json:"ref"`
+			Source string `json:"source"`
+			Type   string `json:"type"`
+			AdID   string `json:"ad_id"`
+		} `json:"referral"`
+	} `json:"postback"`
+
+	Message *struct {
+		IsEcho      bool   `json:"is_echo"`
+		MID         string `json:"mid"`
+		Text        string `json:"text"`
+		IsDeleted   bool   `json:"is_deleted"`
+		Attachments []struct {
+			Type    string `json:"type"`
+			Payload *struct {
+				URL         string `json:"url"`
+				StickerID   int64  `json:"sticker_id"`
+				Coordinates *struct {
+					Lat  float64 `json:"lat"`
+					Long float64 `json:"long"`
+				} `json:"coordinates"`
+			}
+		} `json:"attachments"`
+		ReplyTo *struct {
+			Story *struct {
+				URL string `json:"url"`
+				ID  string `json:"id"`
+			} `json:"story"`
+		} `json:"reply_to"`
+	} `json:"message"`
+
+	Delivery *struct {
+		MIDs      []string `json:"mids"`
+		Watermark int64    `json:"watermark"`
+	} `json:"delivery"`
+
+	MessagingFeedback *struct {
+		FeedbackScreens []struct {
+			ScreenID  int                         `json:"screen_id"`
+			Questions map[string]FeedbackQuestion `json:"questions"`
+		} `json:"feedback_screens"`
+	} `json:"messaging_feedback"`
+}
+
 // {
 //   "object":"page",
 //   "entry":[{
@@ -498,71 +565,7 @@ type moPayload struct {
 				} `json:"user_id_update"`
 			} `json:"value"`
 		} `json:"changes"`
-		Messaging []struct {
-			Sender    Sender `json:"sender"`
-			Recipient User   `json:"recipient"`
-			Timestamp int64  `json:"timestamp"`
-
-			OptIn *struct {
-				Ref     string `json:"ref"`
-				UserRef string `json:"user_ref"`
-			} `json:"optin"`
-
-			Referral *struct {
-				Ref    string `json:"ref"`
-				Source string `json:"source"`
-				Type   string `json:"type"`
-				AdID   string `json:"ad_id"`
-			} `json:"referral"`
-
-			Postback *struct {
-				MID      string `json:"mid"`
-				Title    string `json:"title"`
-				Payload  string `json:"payload"`
-				Referral struct {
-					Ref    string `json:"ref"`
-					Source string `json:"source"`
-					Type   string `json:"type"`
-					AdID   string `json:"ad_id"`
-				} `json:"referral"`
-			} `json:"postback"`
-
-			Message *struct {
-				IsEcho      bool   `json:"is_echo"`
-				MID         string `json:"mid"`
-				Text        string `json:"text"`
-				IsDeleted   bool   `json:"is_deleted"`
-				Attachments []struct {
-					Type    string `json:"type"`
-					Payload *struct {
-						URL         string `json:"url"`
-						StickerID   int64  `json:"sticker_id"`
-						Coordinates *struct {
-							Lat  float64 `json:"lat"`
-							Long float64 `json:"long"`
-						} `json:"coordinates"`
-					}
-				} `json:"attachments"`
-				ReplyTo *struct {
-					Story *struct {
-						URL string `json:"url"`
-						ID  string `json:"id"`
-					} `json:"story"`
-				} `json:"reply_to"`
-			} `json:"message"`
-
-			Delivery *struct {
-				MIDs      []string `json:"mids"`
-				Watermark int64    `json:"watermark"`
-			} `json:"delivery"`
-
-			MessagingFeedback *struct {
-				FeedbackScreens []struct {
-					ScreenID  int                         `json:"screen_id"`
-					Questions map[string]FeedbackQuestion `json:"questions"`
-				} `json:"feedback_screens"`
-			} `json:"messaging_feedback"`
-		} `json:"messaging"`
+		Messaging []moMessaging `json:"messaging"`
 	} `json:"entry"`
 }
 
@@ -1894,6 +1897,19 @@ func (h *handler) processFacebookInstagramPayload(ctx context.Context, channel c
 			urn, err = urns.NewFacebookURN(sender)
 			if err != nil {
 				return nil, nil, handlers.WriteAndLogRequestError(ctx, h, channel, w, r, err)
+			}
+		}
+
+		if channel.ChannelType() == "IG" && channel.BoolConfigForKey(courier.ConfigRequireUserInitiatedDM, false) {
+			handled, info, err := h.handleIGRequireUserInitiatedDM(ctx, channel, msg, urn, date)
+			if err != nil {
+				return nil, nil, err
+			}
+			if handled {
+				if info != nil {
+					data = append(data, info)
+				}
+				continue
 			}
 		}
 

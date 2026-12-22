@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -257,6 +258,20 @@ func (b *backend) NewOutgoingMsg(channel courier.Channel, urn urns.URN, text str
 }
 
 // PopNextOutgoingMsg pops the next message that needs to be sent
+// outgoingWakeKey is the list mailroom pushes a token to whenever it queues outgoing messages.
+const outgoingWakeKey = "msgs:wake"
+
+// WaitForOutgoing blocks until mailroom queues outgoing messages or the timeout passes.
+func (b *backend) WaitForOutgoing(ctx context.Context, timeout time.Duration) error {
+	rc := b.redisPool.Get()
+	defer rc.Close()
+	_, err := rc.Do("blpop", outgoingWakeKey, strconv.FormatFloat(timeout.Seconds(), 'f', 3, 64))
+	if err == redis.ErrNil {
+		return nil
+	}
+	return err
+}
+
 func (b *backend) PopNextOutgoingMsg(ctx context.Context) (courier.Msg, error) {
 	// pop the next message off our queue
 	rc := b.redisPool.Get()

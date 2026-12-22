@@ -108,9 +108,29 @@ func (f *Foreman) Assign() {
 					lastSleep = true
 				}
 				f.availableSenders <- sender
-				time.Sleep(250 * time.Millisecond)
+				f.waitForOutgoing(backend)
 			}
 		}
+	}
+}
+
+// emptyQueueWait is the longest the foreman waits on an empty queue before it pops again.
+const emptyQueueWait = 250 * time.Millisecond
+
+// outgoingWaiter is a backend that can wake the foreman when messages are queued, instead of a fixed sleep.
+type outgoingWaiter interface {
+	WaitForOutgoing(ctx context.Context, timeout time.Duration) error
+}
+
+func (f *Foreman) waitForOutgoing(backend Backend) {
+	waiter, ok := backend.(outgoingWaiter)
+	if !ok {
+		time.Sleep(emptyQueueWait)
+		return
+	}
+	if err := waiter.WaitForOutgoing(context.Background(), emptyQueueWait); err != nil {
+		logrus.WithError(err).Debug("error waiting for outgoing messages, sleeping instead")
+		time.Sleep(emptyQueueWait)
 	}
 }
 

@@ -36,6 +36,12 @@ const (
 	MsgActionNone MsgActionType = ""
 	// MsgActionTypingIndicator indicates that a "typing on" should be sent.
 	MsgActionTypingIndicator MsgActionType = "typing_indicator"
+	// MsgActionTypingStop indicates that a "typing off" should be sent.
+	MsgActionTypingStop MsgActionType = "typing_stop"
+	// MsgActionHumanSupportEvent carries a human-support start or end on WWC.
+	MsgActionHumanSupportEvent MsgActionType = "human_support_event"
+	// MsgActionMessageStatus forwards a shopper delivery status on WWC.
+	MsgActionMessageStatus MsgActionType = "message_status"
 )
 
 // String satisfies the Stringer interface

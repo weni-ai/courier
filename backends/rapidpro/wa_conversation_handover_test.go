@@ -398,7 +398,9 @@ func (ts *BackendTestSuite) TestEmptyHandoverMsgsCollapseInSeenWindow() {
 	ts.NoError(ts.b.WriteMsg(ctx, first))
 
 	second := ts.b.NewIncomingMsg(channel, urn, "").(*DBMsg)
+	ts.False(second.alreadyWritten)
+	ts.NoError(ts.b.WriteMsg(ctx, second))
 	ts.True(second.alreadyWritten)
 	ts.Equal(first.UUID(), second.UUID())
-	ts.NoError(ts.b.WriteMsg(ctx, second))
+	ts.Zero(second.ID())
 }

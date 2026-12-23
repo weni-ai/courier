@@ -241,13 +241,7 @@ func (b *backend) NewIncomingMsg(channel courier.Channel, urn urns.URN, text str
 	// set received on to now
 	msg.WithReceivedOn(time.Now().UTC())
 
-	// have we seen this msg in the past period?
-	prevUUID := checkMsgSeen(b, msg)
-	if prevUUID != courier.NilMsgUUID {
-		// if so, use its UUID and that we've been written
-		msg.UUID_ = prevUUID
-		msg.alreadyWritten = true
-	}
+	// The short seen-window runs at write time, after the handler has set ExternalID.
 	return msg
 }
 

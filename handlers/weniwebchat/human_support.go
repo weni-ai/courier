@@ -28,8 +28,10 @@ var (
 	clientMessageIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 	agentIDPattern         = regexp.MustCompile(`^ha_[0-9a-f]{32}$`)
 	eventIDPattern         = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
-	authorObjectPattern    = regexp.MustCompile(`"author"\s*:\s*\{[^}]*\}`)
-	authorNamePattern      = regexp.MustCompile(`"name"\s*:\s*"(?:\\.|[^"\\])*"`)
+	// authorObjectPattern matches the author object while treating JSON strings as
+	// opaque tokens, so a brace or escaped quote inside a name does not end the match.
+	authorObjectPattern = regexp.MustCompile(`"author"\s*:\s*\{(?:"(?:\\.|[^"\\])*"|[^}"])*\}`)
+	authorNamePattern   = regexp.MustCompile(`"name"\s*:\s*"(?:\\.|[^"\\])*"`)
 )
 
 type wireAuthor struct {

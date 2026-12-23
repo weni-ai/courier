@@ -144,4 +144,16 @@ func TestRedactAuthorName(t *testing.T) {
 	require.Contains(t, got, `"name":"[redacted]"`)
 	require.NotContains(t, got, "Julia")
 	require.Contains(t, got, "oi")
+
+	braceDump := `{"message":{"author":{"type":"human_agent","name":"Ju}lia","id":"ha_5f0c3a9e1b7d4c2a8e6f0b1d3c5a7e9f"},"text":"oi"}}`
+	braceGot := redactAuthorName(braceDump)
+	require.Contains(t, braceGot, `"name":"[redacted]"`)
+	require.NotContains(t, braceGot, "Ju}lia")
+	require.Contains(t, braceGot, "oi")
+
+	quoteDump := `{"message":{"author":{"type":"human_agent","name":"Ju\"lia","id":"ha_5f0c3a9e1b7d4c2a8e6f0b1d3c5a7e9f"},"text":"oi"}}`
+	quoteGot := redactAuthorName(quoteDump)
+	require.Contains(t, quoteGot, `"name":"[redacted]"`)
+	require.NotContains(t, quoteGot, `Ju\"lia`)
+	require.Contains(t, quoteGot, "oi")
 }

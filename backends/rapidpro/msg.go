@@ -61,6 +61,11 @@ func writeMsg(ctx context.Context, b *backend, msg courier.Msg) error {
 		return nil
 	}
 
+	applyMsgSeenWindow(b, m)
+	if m.alreadyWritten {
+		return nil
+	}
+
 	channel := m.Channel()
 
 	// if we have media, go download it to S3
@@ -189,6 +194,11 @@ func writeIGDMHandoff(ctx context.Context, b *backend, msg courier.Msg, trigger 
 		return m, false, nil
 	}
 
+	applyMsgSeenWindow(b, m)
+	if m.alreadyWritten {
+		return m, false, nil
+	}
+
 	m.Status_ = courier.MsgPending
 	metadata := courier.IGDMHandoffMetadata(trigger, extra)
 	m.Metadata_ = &metadata
@@ -266,6 +276,7 @@ func writeIGDMHandoff(ctx context.Context, b *backend, msg courier.Msg, trigger 
 	if err = tx.Commit(); err != nil {
 		return m, isNew, err
 	}
+	writeMsgSeen(b, m)
 	return m, isNew, nil
 }
 
@@ -669,6 +680,18 @@ func (b *backend) flushMsgFile(filename string, contents []byte) error {
 // Deduping utility methods
 //-----------------------------------------------------------------------------
 
+const (
+	msgSeenWindowSeconds  = 2
+	msgSeenHashTTLSeconds = 5
+	msgSeenUUIDLength     = 36
+	msgSeenModeID         = "id"
+	msgSeenModeText       = "txt"
+	msgSeenEventDuplicate = "msg_seen_duplicate"
+	msgSeenEventRedisErr  = "msg_seen_redis_error"
+	msgSeenByExternalID   = "external_id"
+	msgSeenByText         = "text"
+)
+
 var luaMsgSeen = redis.NewScript(3, `-- KEYS: [Window, PrevWindow, URNFingerprint]
 	-- try to look up in window
 	local found = redis.call("hget", KEYS[1], KEYS[3])
@@ -682,42 +705,125 @@ var luaMsgSeen = redis.NewScript(3, `-- KEYS: [Window, PrevWindow, URNFingerprin
 	return found
 `)
 
+func msgSeenWindowKeys(now time.Time) (string, string) {
+	now = now.In(time.UTC)
+	prev := now.Add(time.Second * -msgSeenWindowSeconds)
+	windowKey := fmt.Sprintf("seen:msgs:%s:%02d", now.Format("2006-01-02-15:04"), now.Second()/msgSeenWindowSeconds*msgSeenWindowSeconds)
+	prevWindowKey := fmt.Sprintf("seen:msgs:%s:%02d", prev.Format("2006-01-02-15:04"), prev.Second()/msgSeenWindowSeconds*msgSeenWindowSeconds)
+	return windowKey, prevWindowKey
+}
+
+func encodeMsgSeen(msg *DBMsg) string {
+	if msg.ExternalID() != "" {
+		return fmt.Sprintf("%s|%s|%s", msg.UUID().String(), msgSeenModeID, msg.ExternalID())
+	}
+	return fmt.Sprintf("%s|%s|%s", msg.UUID().String(), msgSeenModeText, msg.Text())
+}
+
+type msgSeenSighting struct {
+	uuid     courier.MsgUUID
+	mode     string
+	identity string
+	legacy   bool
+}
+
+func parseMsgSeen(found string) (msgSeenSighting, bool) {
+	if len(found) < msgSeenUUIDLength {
+		return msgSeenSighting{}, false
+	}
+	sighting := msgSeenSighting{uuid: courier.NewMsgUUIDFromString(found[:msgSeenUUIDLength])}
+	rest := found[msgSeenUUIDLength:]
+	switch {
+	case strings.HasPrefix(rest, "|"+msgSeenModeID+"|"):
+		sighting.mode = msgSeenModeID
+		sighting.identity = rest[len("|"+msgSeenModeID+"|"):]
+	case strings.HasPrefix(rest, "|"+msgSeenModeText+"|"):
+		sighting.mode = msgSeenModeText
+		sighting.identity = rest[len("|"+msgSeenModeText+"|"):]
+	case strings.HasPrefix(rest, "|"):
+		// Previous binary stored UUID|text (or UUID|text|external_id).
+		sighting.legacy = true
+		sighting.identity = rest[1:]
+	default:
+		return msgSeenSighting{}, false
+	}
+	return sighting, true
+}
+
+func msgSeenMatches(sighting msgSeenSighting, msg *DBMsg) (bool, string) {
+	if msg.ExternalID() != "" {
+		if !sighting.legacy && sighting.mode == msgSeenModeID && sighting.identity == msg.ExternalID() {
+			return true, msgSeenByExternalID
+		}
+		return false, ""
+	}
+	if !sighting.legacy && sighting.mode == msgSeenModeText && sighting.identity == msg.Text() {
+		return true, msgSeenByText
+	}
+	if sighting.legacy && sighting.identity == msg.Text() {
+		return true, msgSeenByText
+	}
+	return false, ""
+}
+
+func msgSeenLogFields(msg *DBMsg, event string) logrus.Fields {
+	return logrus.Fields{
+		"event":        event,
+		"channel_uuid": msg.ChannelUUID_.String(),
+		"msg_uuid":     msg.UUID().String(),
+		"external_id":  msg.ExternalID(),
+	}
+}
+
+func logMsgSeenRedisError(msg *DBMsg, err error) {
+	logrus.WithError(err).WithFields(msgSeenLogFields(msg, msgSeenEventRedisErr)).Error(msgSeenEventRedisErr)
+}
+
 // checkMsgSeen tries to look up whether a msg with the fingerprint passed in was seen in window or prevWindow. If
 // found returns the UUID of that msg, if not returns empty string
-func checkMsgSeen(b *backend, msg *DBMsg) courier.MsgUUID {
+func checkMsgSeen(b *backend, msg *DBMsg) (courier.MsgUUID, string) {
 	r := b.redisPool.Get()
 	defer r.Close()
 
 	urnFingerprint := msg.urnFingerprint()
+	windowKey, prevWindowKey := msgSeenWindowKeys(time.Now())
 
-	now := time.Now().In(time.UTC)
-	prev := now.Add(time.Second * -2)
-	windowKey := fmt.Sprintf("seen:msgs:%s:%02d", now.Format("2006-01-02-15:04"), now.Second()/2*2)
-	prevWindowKey := fmt.Sprintf("seen:msgs:%s:%02d", prev.Format("2006-01-02-15:04"), prev.Second()/2*2)
-
-	// see if there were any messages received in the past 4 seconds
-	found, _ := redis.String(luaMsgSeen.Do(r, windowKey, prevWindowKey, urnFingerprint))
-
-	// if so, test whether the text it the same
-	if found != "" {
-		prevText := found[37:]
-		foundSplit := strings.Split(found, "|")
-		if len(foundSplit) > 2 && foundSplit[1] == "" {
-			prevAtt := foundSplit[2]
-			if prevAtt == string(msg.ExternalID_) {
-				return courier.NewMsgUUIDFromString(found[:36])
-			}
-		} else if prevText == msg.Text() {
-			// if it is the same, return the UUID
-			return courier.NewMsgUUIDFromString(found[:36])
-		}
+	found, err := redis.String(luaMsgSeen.Do(r, windowKey, prevWindowKey, urnFingerprint))
+	if err == redis.ErrNil {
+		return courier.NilMsgUUID, ""
 	}
-	return courier.NilMsgUUID
+	if err != nil {
+		logMsgSeenRedisError(msg, err)
+		return courier.NilMsgUUID, ""
+	}
+
+	sighting, ok := parseMsgSeen(found)
+	if !ok {
+		return courier.NilMsgUUID, ""
+	}
+	matched, seenBy := msgSeenMatches(sighting, msg)
+	if matched {
+		return sighting.uuid, seenBy
+	}
+	return courier.NilMsgUUID, ""
+}
+
+// applyMsgSeenWindow marks msg as already written when the short window already holds the same identity.
+func applyMsgSeenWindow(b *backend, msg *DBMsg) {
+	prevUUID, seenBy := checkMsgSeen(b, msg)
+	if prevUUID == courier.NilMsgUUID {
+		return
+	}
+	msg.UUID_ = prevUUID
+	msg.alreadyWritten = true
+	fields := msgSeenLogFields(msg, msgSeenEventDuplicate)
+	fields["seen_by"] = seenBy
+	logrus.WithFields(fields).Info(msgSeenEventDuplicate)
 }
 
 var luaWriteMsgSeen = redis.NewScript(3, `-- KEYS: [Window, URNFingerprint, UUIDText]
 	redis.call("hset", KEYS[1], KEYS[2], KEYS[3])
-	redis.call("expire", KEYS[1], 5)
+	redis.call("expire", KEYS[1], ARGV[1])
 `)
 
 // writeMsgSeen writes that the message with the passed in fingerprint and UUID was seen in the
@@ -727,28 +833,18 @@ func writeMsgSeen(b *backend, msg *DBMsg) {
 	defer r.Close()
 
 	urnFingerprint := msg.urnFingerprint()
-	var msgSeen string
+	windowKey, _ := msgSeenWindowKeys(time.Now())
 
-	if msg.ExternalID_ != "" && msg.Attachments_ != nil {
-		msgSeen = fmt.Sprintf("%s|%s|%s", msg.UUID().String(), msg.Text_, msg.ExternalID_)
-	} else {
-		msgSeen = fmt.Sprintf("%s|%s", msg.UUID().String(), msg.Text_)
+	_, err := luaWriteMsgSeen.Do(r, windowKey, urnFingerprint, encodeMsgSeen(msg), msgSeenHashTTLSeconds)
+	if err != nil {
+		logMsgSeenRedisError(msg, err)
 	}
-
-	now := time.Now().In(time.UTC)
-	windowKey := fmt.Sprintf("seen:msgs:%s:%02d", now.Format("2006-01-02-15:04"), now.Second()/2*2)
-
-	luaWriteMsgSeen.Do(r, windowKey, urnFingerprint, msgSeen)
 }
 
 // clearMsgSeen clears our seen incoming messages for the passed in channel and URN
 func clearMsgSeen(rc redis.Conn, msg *DBMsg) {
 	urnFingerprint := msg.urnFingerprint()
-
-	now := time.Now().In(time.UTC)
-	prev := now.Add(time.Second * -2)
-	windowKey := fmt.Sprintf("seen:msgs:%s:%02d", now.Format("2006-01-02-15:04"), now.Second()/2*2)
-	prevWindowKey := fmt.Sprintf("seen:msgs:%s:%02d", prev.Format("2006-01-02-15:04"), prev.Second()/2*2)
+	windowKey, prevWindowKey := msgSeenWindowKeys(time.Now())
 
 	rc.Send("hdel", windowKey, urnFingerprint)
 	rc.Do("hdel", prevWindowKey, urnFingerprint)

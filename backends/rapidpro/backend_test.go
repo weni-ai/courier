@@ -1642,9 +1642,12 @@ func (ts *BackendTestSuite) TestWriteMsg() {
 	err := ts.b.WriteMsg(ctx, msg)
 	ts.NoError(err)
 
-	// creating the incoming msg again should give us the same UUID and have the msg set as not to write
+	// rewriting the same external id inside the short window reuses the UUID
 	time.Sleep(1 * time.Second)
-	msg2 := ts.b.NewIncomingMsg(knChannel, urn, "test123").(*DBMsg)
+	msg2 := ts.b.NewIncomingMsg(knChannel, urn, "test123").WithExternalID("ext123").(*DBMsg)
+	ts.False(msg2.alreadyWritten)
+	err = ts.b.WriteMsg(ctx, msg2)
+	ts.NoError(err)
 	ts.Equal(msg2.UUID(), msg.UUID())
 	ts.True(msg2.alreadyWritten)
 
@@ -1692,8 +1695,11 @@ func (ts *BackendTestSuite) TestWriteMsg() {
 
 	// waiting 5 seconds should let us write it successfully
 	time.Sleep(5 * time.Second)
-	msg3 := ts.b.NewIncomingMsg(knChannel, urn, "test123").(*DBMsg)
+	msg3 := ts.b.NewIncomingMsg(knChannel, urn, "test123").WithExternalID("ext123").(*DBMsg)
+	err = ts.b.WriteMsg(ctx, msg3)
+	ts.NoError(err)
 	ts.NotEqual(msg3.UUID(), msg.UUID())
+	ts.NotZero(msg3.ID())
 
 	// msg with null bytes in it, that's fine for a request body
 	msg = ts.b.NewIncomingMsg(knChannel, urn, "test456\x00456").WithExternalID("ext456").(*DBMsg)

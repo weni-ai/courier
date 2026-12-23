@@ -1,3 +1,7 @@
+1.88.0
+----------
+ * fix: persist distinct inbound messages that share the same text when they have different external ids
+
 1.87.0
 ----------
  * feat: add Instagram DM flags to restrict AI/flows to user-initiated DMs and hand secondary actions to humans
